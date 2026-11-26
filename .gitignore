@@ -1,0 +1,11 @@
+/bin/
+/.pi/
+/.idea/
+/iuv
+/report.json
+/report.md
+/coverage.out
+*.test
+.DS_Store
+.env
+.env.*

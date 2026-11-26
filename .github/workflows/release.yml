@@ -1,0 +1,59 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Validate version tag
+        shell: bash
+        run: |
+          number='(0|[1-9][0-9]*)'
+          identifier="($number|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+          pattern="^v$number\.$number\.$number(-$identifier(\.$identifier)*)?$"
+          if ! [[ $GITHUB_REF_NAME =~ $pattern ]]; then
+            echo 'Expected a Go version tag such as v1.2.3 or v1.2.3-rc.1' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check tagged source
+        run: make check
+      - name: Build archives and checksums
+        shell: bash
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$dist"
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              name="iuv_${GITHUB_REF_NAME}_${os}_${arch}"
+              stage="$RUNNER_TEMP/$name"
+              mkdir -p "$stage"
+              cp LICENSE "$stage/"
+              binary=iuv
+              if [[ $os == windows ]]; then binary=iuv.exe; fi
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" make build VERSION="$GITHUB_REF_NAME" OUTPUT="$stage/$binary"
+              if [[ $os == windows ]]; then
+                (cd "$stage" && zip -q "$dist/$name.zip" "$binary" LICENSE)
+              else
+                tar -czf "$dist/$name.tar.gz" -C "$stage" "$binary" LICENSE
+              fi
+            done
+          done
+          (cd "$dist" && sha256sum *.tar.gz *.zip > checksums.txt)
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--verify-tag --generate-notes)
+          if [[ $GITHUB_REF_NAME == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${flags[@]}" "$RUNNER_TEMP"/dist/*
