@@ -2,30 +2,83 @@
 
 English · [简体中文](README.zh-CN.md)
 
-iuv is a Go library and CLI for checking how an LLM endpoint handles OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages requests. It distinguishes parameters the endpoint **accepts** from behavior the probes can **verify**, such as streaming, tool calls, and structured output. Results apply to the endpoint and model you test.
+iuv is a CLI and Go library for checking LLM API compatibility. It distinguishes **accepting a parameter** from **honoring it**: if `stream=true` gets HTTP 200 but returns ordinary JSON instead of SSE, iuv reports `ineffective`. Results apply only to the endpoint, model, and settings tested.
+
+## Install
+
+- **Binary (no Go required):** Download the archive for your OS and architecture from [GitHub Releases](https://github.com/zhaoblake/iuv/releases), if available. Extract it and put `iuv` (`iuv.exe` on Windows) in a directory on your `PATH`. Releases include `checksums.txt` for verification.
+- **From source:** With Go 1.26 or later, run `go install ./cmd/iuv` from the repository root. Add `GOBIN` to your `PATH` (`$GOPATH/bin` if unset, typically `$HOME/go/bin`).
+
+Run `iuv version` to verify the installation.
 
 ## Quick start
 
-With Go 1.26 or later, build the CLI from the repository root and list the available Chat Completions checks. Listing checks does not send API requests.
+Set `BASE_URL` (for example, `https://provider.example/v1`), `MODEL`, and `API_KEY` for your provider, then run:
 
 ```sh
-go build -o bin/iuv ./cmd/iuv
-./bin/iuv list --protocol chat-completions
+iuv list --protocol chat-completions
+iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
+  --include chat-completions.stream --format json --output report.json
 ```
 
-To check streaming, set `BASE_URL`, `MODEL`, and `API_KEY` for your provider, then run:
+`list` sends no requests. The example probes only streaming and its required baseline. `probe` sends real requests and may incur charges. Without `--include` or `--protocol`, it checks all three protocols; if a baseline fails, the remaining checks for that protocol are skipped.
 
-```sh
-./bin/iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
-  --include chat-completions.stream
+For the interactive dashboard, omit `--format` and `--output` and run in a terminal. Use `↑` / `↓` to select a check, `PgUp` / `PgDn` to page through details, `Ctrl+C` to cancel, and `q` to quit after completion.
+
+## Read the report
+
+Excerpt from a run where the endpoint returned ordinary JSON instead of streaming:
+
+```json
+{
+  "results": [
+    {
+      "id": "chat-completions.stream",
+      "status": "ineffective",
+      "reason": "Requested stream=true, but received a valid non-streaming JSON response"
+    }
+  ],
+  "request_count": 2
+}
 ```
 
-`probe` sends real requests and may incur charges. The example runs only the streaming check and its required baseline. In an interactive terminal, the default view is a single live dashboard. It stays open after the probe finishes: use `↑` / `↓` (or `k` / `j`) to select a check, `PgUp` / `PgDn` to page through its details, and `q` to quit. During a probe, `Ctrl+C` cancels the run.
+| Status | Meaning |
+| --- | --- |
+| `supported` | Expected behavior was observed. |
+| `accepted` | Request accepted; the parameter's effect was not verified. |
+| `ineffective` | Observed behavior violated the requested constraint. |
+| `unsupported` | Endpoint unavailable or tested parameter/value rejected. |
+| `inconclusive` | Not enough evidence to decide. |
+| `skipped` | Check did not run. |
 
-Checks run in basic mode by default. Add `--deep` for more thorough verification on checks that support it; this can send additional requests.
+Exit code `0` means the run completed, not that checks passed. In CI, inspect the statuses of the checks you require. Exit code `1` indicates a configuration or execution error.
 
-Redirecting output, specifying `--output`, or selecting JSON or Markdown writes a report without waiting for a key. For example, `--format json --output report.json` saves the results as JSON.
+## Check coverage
 
-## License
+| Protocol (`--protocol`) | Example checks |
+| --- | --- |
+| OpenAI Chat Completions (`chat-completions`) | Streaming, tool calls, JSON Schema, log probabilities |
+| OpenAI Responses (`responses`) | Streaming, tool calls, JSON Schema, `store`, `metadata` |
+| Anthropic Messages (`messages`) | Streaming, tool calls, `stop_sequences`, `thinking` |
 
-[MIT](LICENSE)
+Run `iuv list` for all check IDs and `iuv probe --help` for options. Basic mode is the default. `--deep` may send more requests; deep checks for Responses `store` and `metadata` can create resources and attempt to delete them afterward.
+
+## Go library
+
+Import `github.com/zhaoblake/iuv` to run the same checks in Go:
+
+```go
+func checkStream(ctx context.Context, cfg iuv.Config) (iuv.Result, error) {
+	client, err := iuv.New(cfg)
+	if err != nil {
+		return iuv.Result{}, err
+	}
+	id := iuv.CheckChatCompletionsStream
+	report, err := client.ValidateChecks(ctx, []iuv.CheckID{id})
+	if err != nil {
+		return iuv.Result{}, err
+	}
+	result, _ := report.Find(id)
+	return result, nil
+}
+```

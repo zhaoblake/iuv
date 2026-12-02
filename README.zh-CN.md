@@ -2,30 +2,83 @@
 
 [English](README.md) · 简体中文
 
-iuv 是一个 Go 库和命令行工具，用于检查大模型 API 对 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 三种协议的兼容性。它区分**接口接受了参数**和**实际行为得到验证**，可检查流式输出、工具调用和结构化输出等能力。结果仅针对本次测试的接口和模型。
+iuv 是一个检查大模型 API 兼容性的命令行工具和 Go 库。它区分**接口接受参数**和**参数实际生效**：如果接口收到 `stream=true` 后返回 HTTP 200，但响应是普通 JSON 而非 SSE，iuv 会标记为 `ineffective`。结果仅适用于本次测试的接口、模型和配置。
+
+## 安装
+
+- **预编译包（无需 Go）：** 如有已发布版本，从 [GitHub Releases](https://github.com/zhaoblake/iuv/releases) 下载对应系统和架构的压缩包。解压后，将 `iuv`（Windows 上为 `iuv.exe`）放入 `PATH` 中的目录。发布包可用 `checksums.txt` 校验。
+- **从源码安装：** 使用 Go 1.26 或更高版本，在仓库根目录运行 `go install ./cmd/iuv`。将 `GOBIN` 对应的目录加入 `PATH`（未设置时使用 `$GOPATH/bin`，通常是 `$HOME/go/bin`）。
+
+运行 `iuv version` 验证安装。
 
 ## 快速开始
 
-使用 Go 1.26 或更高版本，在项目根目录构建命令行工具，并列出 Chat Completions 的可用检查项。列出检查项不会发送 API 请求。
+将 `BASE_URL`（例如 `https://provider.example/v1`）、`MODEL` 和 `API_KEY` 分别设为服务商的 API 地址、模型 ID 和密钥，再运行：
 
 ```sh
-go build -o bin/iuv ./cmd/iuv
-./bin/iuv list --protocol chat-completions
+iuv list --protocol chat-completions
+iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
+  --include chat-completions.stream --format json --output report.json
 ```
 
-要验证流式输出，先将 `BASE_URL`、`MODEL` 和 `API_KEY` 分别设为服务商的 API 地址、模型 ID 和密钥，然后运行：
+`list` 不发送请求。示例只探测流式输出及其必需的基线检查。`probe` 会发送真实请求，可能产生费用。默认检查三种协议，可用 `--protocol` 或 `--include` 缩小范围；某个协议的基线未通过时，会跳过该协议的其余检查。
 
-```sh
-./bin/iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
-  --include chat-completions.stream
+在交互终端中省略 `--format` 和 `--output` 即可查看实时面板。按 `↑` / `↓` 选择检查项，`PgUp` / `PgDn` 翻看详情，`Ctrl+C` 取消探测，完成后按 `q` 退出。
+
+## 解读报告
+
+接口返回普通 JSON 而非流式响应时，报告示例如下（节选）：
+
+```json
+{
+  "results": [
+    {
+      "id": "chat-completions.stream",
+      "status": "ineffective",
+      "reason": "Requested stream=true, but received a valid non-streaming JSON response"
+    }
+  ],
+  "request_count": 2
+}
 ```
 
-`probe` 会发送真实请求，可能产生费用。上例只运行流式输出检查及其必需的基线检查。在交互终端中，默认只显示实时面板。探测完成后面板会保持打开：按 `↑` / `↓`（或 `k` / `j`）选择检查项，`PgUp` / `PgDn` 翻看详情，`q` 退出。运行中按 `Ctrl+C` 可取消探测。
+| 状态 | 含义 |
+| --- | --- |
+| `supported` | 观察到预期行为。 |
+| `accepted` | 请求被接受，但未验证参数是否生效。 |
+| `ineffective` | 观察到的行为不符合请求约束。 |
+| `unsupported` | 接口不可用，或本次测试的参数与取值被拒绝。 |
+| `inconclusive` | 证据不足，无法判断。 |
+| `skipped` | 检查未执行。 |
 
-默认运行基础检查。添加 `--deep` 可对支持的检查项进行深度验证，可能会发送更多请求。
+退出码 `0` 表示探测完成，不代表检查通过。在 CI 中应读取所需检查项的状态。退出码 `1` 表示配置或执行错误。
 
-重定向输出、指定 `--output` 或选择 JSON / Markdown 时，CLI 会直接写出报告，不等待按键。例如，`--format json --output report.json` 可将结果保存为 JSON 文件。
+## 检查范围
 
-## 许可证
+| 协议（`--protocol`） | 检查示例 |
+| --- | --- |
+| OpenAI Chat Completions (`chat-completions`) | 流式输出、工具调用、JSON Schema、对数概率 |
+| OpenAI Responses (`responses`) | 流式输出、工具调用、JSON Schema、`store`、`metadata` |
+| Anthropic Messages (`messages`) | 流式输出、工具调用、`stop_sequences`、`thinking` |
 
-[MIT](LICENSE)
+用 `iuv list` 查看完整检查项，用 `iuv probe --help` 查看选项。默认使用基础模式。`--deep` 可能发送更多请求；深度检查 Responses 的 `store` 和 `metadata` 时，可能创建资源并在结束后尝试删除。
+
+## Go 库
+
+导入 `github.com/zhaoblake/iuv`，即可在 Go 代码中运行同样的检查：
+
+```go
+func checkStream(ctx context.Context, cfg iuv.Config) (iuv.Result, error) {
+	client, err := iuv.New(cfg)
+	if err != nil {
+		return iuv.Result{}, err
+	}
+	id := iuv.CheckChatCompletionsStream
+	report, err := client.ValidateChecks(ctx, []iuv.CheckID{id})
+	if err != nil {
+		return iuv.Result{}, err
+	}
+	result, _ := report.Find(id)
+	return result, nil
+}
+```
