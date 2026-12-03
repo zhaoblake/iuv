@@ -20,7 +20,18 @@ func probe(args []string, stdout, stderr io.Writer) int {
 	baseURL := f.String("base-url", "", "service root, API prefix, or full endpoint URL (required)")
 	model := f.String("model", "", "provider model ID (required)")
 	apiKey := f.String("api-key", "", "provider API key (required)")
-	protocol := f.String("protocol", "all", "all or comma-separated chat-completions, responses, messages")
+	var protocol iuv.Protocol
+	f.Func("protocol", "one `protocol`: chat-completions, responses, or messages (required)", func(value string) error {
+		switch {
+		case protocol != "", strings.Contains(value, ","):
+			return errors.New("--protocol accepts exactly one protocol")
+		case strings.TrimSpace(value) == "":
+			return errors.New("--protocol is required")
+		}
+		var err error
+		protocol, err = parseProtocol(value)
+		return err
+	})
 	include := f.String("include", "", "comma-separated check IDs to run; required baselines are added automatically")
 	deep := f.Bool("deep", false, "enable deep checks (repeated sampling, parallel tool-call controls and persistence experiments)")
 	format := f.String("format", "table", "output format: table, json, or markdown")
@@ -30,7 +41,7 @@ func probe(args []string, stdout, stderr io.Writer) int {
 	retries := f.Int("retries", 1, "maximum retries for HTTP 429 or 5xx")
 	interval := f.Duration("interval", 0, "minimum interval between request starts, e.g. 500ms")
 	f.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: iuv probe --base-url URL --model MODEL --api-key KEY [options]\nProbes send real API requests and may incur charges.")
+		fmt.Fprintln(stderr, "Usage: "+probeUsage+"\nProbes send real API requests and may incur charges.")
 		f.PrintDefaults()
 	}
 	if err := f.Parse(args); err != nil {
@@ -49,22 +60,19 @@ func probe(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, "configuration error: --model is required")
 	case strings.TrimSpace(*apiKey) == "":
 		return fail(stderr, "configuration error: --api-key is required")
+	case protocol == "":
+		return fail(stderr, "configuration error: --protocol is required")
 	}
 	if !validFormat(*format) {
 		return fail(stderr, "unsupported output format: "+*format)
 	}
-	ps, err := parseProtocols(*protocol)
-	if err != nil {
-		return fail(stderr, err.Error())
-	}
 	if *timeout <= 0 || *concurrency <= 0 || *concurrency > 128 || *retries < 0 || *interval < 0 {
 		return fail(stderr, "timeout must be positive, concurrency must be 1..128, and retries and interval must not be negative")
 	}
-	ids, err := selectCheckIDs(ps, *include)
+	ids, err := selectCheckIDs(protocol, *include)
 	if err != nil {
 		return fail(stderr, "configuration error: "+err.Error())
 	}
-	ps = selectedProtocols(ids)
 	client, err := iuv.New(iuv.Config{
 		BaseURL: *baseURL, APIKey: *apiKey, Model: *model,
 		Timeout: *timeout, MaxRetries: *retries, MinInterval: *interval,
@@ -91,7 +99,7 @@ func probe(args []string, stdout, stderr io.Writer) int {
 		report, runErr = validate(ctx, nil)
 	} else {
 		display.checks, display.timeout = ids, *timeout
-		report, runErr = runWithProgress(ctx, validate, display, ps...)
+		report, runErr = runWithProgress(ctx, validate, display, protocol)
 	}
 	if report != nil && display == nil {
 		write := func(w io.Writer) error { return renderReport(w, *format, report) }

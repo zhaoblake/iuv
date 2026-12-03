@@ -50,20 +50,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+const probeUsage = "iuv probe --base-url URL --model MODEL --api-key KEY --protocol PROTOCOL [options]"
+
 func usage(w io.Writer) {
 	fmt.Fprint(w, `iuv - LLM API protocol and parameter compatibility probes
 
 Usage:
   iuv list [--protocol all|chat-completions|responses|messages]
-  iuv probe --base-url URL --model MODEL --api-key KEY [options]
+  `+probeUsage+`
   iuv version
 
 Examples:
   iuv probe --base-url https://provider.example/v1 --model MODEL --api-key KEY --protocol chat-completions
-  iuv probe --base-url https://provider.example/v1 --model MODEL --api-key KEY --format json --output report.json
-  iuv probe --base-url http://localhost:3000/v1 --model MODEL --api-key KEY --include chat-completions.stream
+  iuv probe --base-url https://provider.example/v1 --model MODEL --api-key KEY --protocol responses --format json --output report.json
+  iuv probe --base-url http://localhost:3000/v1 --model MODEL --api-key KEY --protocol chat-completions --include chat-completions.stream
 
-The default --protocol all probes all three protocols.
+For probe, specify exactly one protocol: chat-completions, responses, or messages.
 Requests may incur API charges; use list to inspect probes and --include to select them.
 Run iuv probe --help for all options.
 `)
@@ -76,22 +78,27 @@ func flags(name string, stderr io.Writer) *flag.FlagSet {
 }
 
 func parseProtocols(value string) ([]iuv.Protocol, error) {
-	if value == "all" {
-		return []iuv.Protocol{iuv.ChatCompletions, iuv.Responses, iuv.Messages}, nil
-	}
 	var result []iuv.Protocol
 	seen := map[iuv.Protocol]bool{}
 	for part := range strings.SplitSeq(value, ",") {
-		p := iuv.Protocol(strings.TrimSpace(part))
-		switch p {
-		case iuv.ChatCompletions, iuv.Responses, iuv.Messages:
-			if !seen[p] {
-				result = append(result, p)
-				seen[p] = true
-			}
-		default:
-			return nil, fmt.Errorf("unknown protocol %q", part)
+		p, err := parseProtocol(part)
+		if err != nil {
+			return nil, err
+		}
+		if !seen[p] {
+			result = append(result, p)
+			seen[p] = true
 		}
 	}
 	return result, nil
+}
+
+func parseProtocol(value string) (iuv.Protocol, error) {
+	p := iuv.Protocol(strings.TrimSpace(value))
+	switch p {
+	case iuv.ChatCompletions, iuv.Responses, iuv.Messages:
+		return p, nil
+	default:
+		return "", fmt.Errorf("unknown protocol %q", value)
+	}
 }

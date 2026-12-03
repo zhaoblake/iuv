@@ -20,9 +20,13 @@ func list(args []string, stdout, stderr io.Writer) int {
 	if f.NArg() != 0 {
 		return fail(stderr, "list does not accept positional arguments")
 	}
-	protocols, err := parseProtocols(*protocolFlag)
-	if err != nil {
-		return fail(stderr, err.Error())
+	protocols := []iuv.Protocol{iuv.ChatCompletions, iuv.Responses, iuv.Messages}
+	if *protocolFlag != "all" {
+		var err error
+		protocols, err = parseProtocols(*protocolFlag)
+		if err != nil {
+			return fail(stderr, err.Error())
+		}
 	}
 	selected := make(map[iuv.Protocol]bool, len(protocols))
 	for _, protocol := range protocols {

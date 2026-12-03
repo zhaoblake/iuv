@@ -17,6 +17,7 @@ func TestListTableGroupsChecks(t *testing.T) {
 		protocols []iuv.Protocol
 	}{
 		{"default", nil, []iuv.Protocol{iuv.ChatCompletions, iuv.Responses, iuv.Messages}},
+		{"explicit all", []string{"--protocol", "all"}, []iuv.Protocol{iuv.ChatCompletions, iuv.Responses, iuv.Messages}},
 		{"filtered", []string{"--protocol", "messages, responses,messages"}, []iuv.Protocol{iuv.Responses, iuv.Messages}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

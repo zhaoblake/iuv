@@ -48,10 +48,11 @@ Set `BASE_URL` (for example, `https://provider.example/v1`), `MODEL`, and `API_K
 ```sh
 iuv list --protocol chat-completions
 iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
-  --include chat-completions.stream --format json --output report.json
+  --protocol chat-completions --include chat-completions.stream \
+  --format json --output report.json
 ```
 
-`list` sends no requests. The example probes only streaming and its required baseline. `probe` sends real requests and may incur charges. Without `--include` or `--protocol`, it checks all three protocols; if a baseline fails, the remaining checks for that protocol are skipped.
+`list` sends no requests. `probe` sends real requests and may incur charges. Each run requires exactly one `--protocol`: `chat-completions`, `responses`, or `messages`. To check multiple protocols, run `probe` separately for each. Use `--include` to narrow the checks within the selected protocol; the example checks only streaming and its required baseline. If the baseline fails, the remaining checks are skipped.
 
 For the interactive dashboard, omit `--format` and `--output` and run in a terminal. Use `↑` / `↓` to select a check, `PgUp` / `PgDn` to page through details, `Ctrl+C` to cancel, and `q` to quit after completion.
 
@@ -91,7 +92,7 @@ Exit code `0` means the run completed, not that checks passed. In CI, inspect th
 | OpenAI Responses (`responses`) | Streaming, tool calls, JSON Schema, `store`, `metadata` |
 | Anthropic Messages (`messages`) | Streaming, tool calls, `stop_sequences`, `thinking` |
 
-`iuv list` groups checks by protocol and shows each full description alongside the ID you can pass to `iuv probe --include`. In a narrow terminal, the description starts on an indented line below the ID.
+`iuv list` groups checks by protocol and shows each full description alongside the ID you can pass to `--include`. In a narrow terminal, the description starts on an indented line below the ID.
 
 Run `iuv probe --help` for probe options. Basic mode is the default. `--deep` may send more requests; deep checks for Responses `store` and `metadata` can create resources and attempt to delete them afterward.
 

@@ -10,16 +10,12 @@ import (
 
 // The CLI resolves names from SDK metadata before opening a terminal display.
 // The SDK adds baselines only for protocols that actually have selected checks.
-func selectCheckIDs(protocols []iuv.Protocol, include string) ([]iuv.CheckID, error) {
-	selected := make(map[iuv.Protocol]bool, len(protocols))
-	for _, protocol := range protocols {
-		selected[protocol] = true
-	}
+func selectCheckIDs(protocol iuv.Protocol, include string) ([]iuv.CheckID, error) {
 	catalog := iuv.Checks()
 	var ids []iuv.CheckID
 	if include == "" {
 		for _, item := range catalog {
-			if selected[item.Protocol] {
+			if item.Protocol == protocol {
 				ids = append(ids, item.ID)
 			}
 		}
@@ -38,7 +34,7 @@ func selectCheckIDs(protocols []iuv.Protocol, include string) ([]iuv.CheckID, er
 		if !ok {
 			return nil, fmt.Errorf("unknown check %q", id)
 		}
-		if !selected[item.Protocol] {
+		if item.Protocol != protocol {
 			return nil, fmt.Errorf("check %q belongs to an unselected protocol", id)
 		}
 		ids = append(ids, id)

@@ -46,21 +46,70 @@ func TestInvalidProbeHasNoSideEffects(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		args []string
+		want string
 	}{
-		{"missing base URL", []string{"--base-url="}}, {"blank model", []string{"--model", " "}}, {"missing key", []string{"--api-key="}},
-		{"protocol", []string{"--protocol", "unknown"}}, {"empty include item", []string{"--include", "responses.store,"}},
-		{"unknown check", []string{"--include", "responses.missing"}}, {"wrong protocol", []string{"--protocol", "messages", "--include", "responses.store"}},
-		{"removed depth flag", []string{"--depth", "deep"}}, {"concurrency", []string{"--concurrency", "129"}}, {"format", []string{"--format", "xml"}}, {"unexpected argument", []string{"extra"}},
+		{"missing base URL", []string{"--protocol=responses", "--base-url="}, "--base-url is required"},
+		{"blank model", []string{"--protocol=responses", "--model", " "}, "--model is required"},
+		{"missing key", []string{"--protocol=responses", "--api-key="}, "--api-key is required"},
+		{"missing protocol", nil, "--protocol is required"},
+		{"include without protocol", []string{"--include", "responses.store"}, "--protocol is required"},
+		{"empty protocol", []string{"--protocol="}, "--protocol is required"},
+		{"blank protocol", []string{"--protocol", " "}, "--protocol is required"},
+		{"all protocols shorthand", []string{"--protocol=all"}, `unknown protocol "all"`},
+		{"all mixed with explicit protocol", []string{"--protocol=responses,all"}, "--protocol accepts exactly one protocol"},
+		{"multiple protocols", []string{"--protocol=responses,messages"}, "--protocol accepts exactly one protocol"},
+		{"duplicate protocols", []string{"--protocol=responses,responses"}, "--protocol accepts exactly one protocol"},
+		{"repeated protocol flag", []string{"--protocol=responses", "--protocol=messages"}, "--protocol accepts exactly one protocol"},
+		{"unknown protocol", []string{"--protocol=unknown"}, `unknown protocol "unknown"`},
+		{"empty include item", []string{"--protocol=responses", "--include", "responses.store,"}, "include must not contain empty check IDs"},
+		{"unknown check", []string{"--protocol=responses", "--include", "responses.missing"}, `unknown check "responses.missing"`},
+		{"wrong protocol", []string{"--protocol=messages", "--include", "responses.store"}, "belongs to an unselected protocol"},
+		{"removed depth flag", []string{"--protocol=responses", "--depth", "deep"}, "flag provided but not defined: -depth"},
+		{"concurrency", []string{"--protocol=responses", "--concurrency", "129"}, "concurrency must be 1..128"},
+		{"format", []string{"--protocol=responses", "--format", "xml"}, "unsupported output format: xml"},
+		{"unexpected argument", []string{"--protocol=responses", "extra"}, "probe does not accept positional arguments"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "report.json")
 			args := []string{"probe", "--base-url", srv.URL, "--model", "m", "--api-key", "dummy", "--output", path}
 			var out, diag bytes.Buffer
-			if code := run(append(args, tc.args...), &out, &diag); code != 1 || out.Len() != 0 || diag.Len() == 0 {
-				t.Errorf("code %d, stdout %q, stderr %q", code, out.String(), diag.String())
+			if code := run(append(args, tc.args...), &out, &diag); code != 1 || out.Len() != 0 || !strings.Contains(diag.String(), tc.want) {
+				t.Errorf("code %d, stdout %q, stderr %q (want %q)", code, out.String(), diag.String(), tc.want)
 			}
 			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("report exists or stat failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestProbeRunsOnlyTheSelectedProtocol(t *testing.T) {
+	for _, tc := range []struct {
+		protocol string
+		path     string
+	}{
+		{"chat-completions", "/v1/chat/completions"},
+		{"responses", "/v1/responses"},
+		{"messages", "/v1/messages"},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.URL.Path != tc.path {
+					t.Errorf("unexpected request to %s; want %s", r.URL.Path, tc.path)
+				}
+				// A failed baseline skips the remaining checks for its protocol.
+				http.NotFound(w, r)
+			}))
+			defer srv.Close()
+			var out, diag bytes.Buffer
+			args := []string{"probe", "--base-url", srv.URL, "--model", "fixture", "--api-key", "dummy", "--protocol", tc.protocol, "--format", "json"}
+			if code := run(args, &out, &diag); code != 0 || diag.Len() != 0 {
+				t.Fatalf("exit %d, stderr %q", code, diag.String())
+			}
+			if got := requests.Load(); got != 1 {
+				t.Errorf("got %d requests, want one baseline request", got)
 			}
 		})
 	}
@@ -88,7 +137,7 @@ func TestProbeWritesMachineReadableReportOnRejection(t *testing.T) {
 	}))
 	defer srv.Close()
 	var out, diag bytes.Buffer
-	args := []string{"probe", "--base-url", srv.URL, "--model", "fixture", "--api-key", "fixture-key", "--include", "responses.store,responses.store", "--format", "json"}
+	args := []string{"probe", "--base-url", srv.URL, "--model", "fixture", "--api-key", "fixture-key", "--protocol", "responses", "--include", "responses.store,responses.store", "--format", "json"}
 	if code := run(args, &out, &diag); code != 0 || diag.Len() != 0 {
 		t.Fatalf("exit %d, stderr %q", code, diag.String())
 	}
@@ -127,7 +176,7 @@ func TestProbeDeepFlag(t *testing.T) {
 	}))
 	defer srv.Close()
 	for _, deep := range []bool{false, true} {
-		args := []string{"probe", "--base-url", srv.URL, "--api-key", "dummy", "--model", "fixture", "--include", "responses.temperature", "--format", "json"}
+		args := []string{"probe", "--base-url", srv.URL, "--api-key", "dummy", "--model", "fixture", "--protocol", "responses", "--include", "responses.temperature", "--format", "json"}
 		if deep {
 			args = append(args, "--deep")
 		}

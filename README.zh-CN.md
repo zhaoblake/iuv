@@ -48,10 +48,11 @@ go install github.com/zhaoblake/iuv/cmd/iuv@latest
 ```sh
 iuv list --protocol chat-completions
 iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
-  --include chat-completions.stream --format json --output report.json
+  --protocol chat-completions --include chat-completions.stream \
+  --format json --output report.json
 ```
 
-`list` 不发送请求。示例只探测流式输出及其必需的基线检查。`probe` 会发送真实请求，可能产生费用。默认检查三种协议，可用 `--protocol` 或 `--include` 缩小范围；某个协议的基线未通过时，会跳过该协议的其余检查。
+`list` 不发送请求。`probe` 会发送真实请求，可能产生费用。每次必须用 `--protocol` 指定一种协议：`chat-completions`、`responses` 或 `messages`。要检查多种协议，请分别运行 `probe`。可用 `--include` 缩小所选协议的检查范围；示例只检查流式输出及其必需的基线。基线未通过时，会跳过其余检查。
 
 在交互终端中省略 `--format` 和 `--output` 即可查看实时面板。按 `↑` / `↓` 选择检查项，`PgUp` / `PgDn` 翻看详情，`Ctrl+C` 取消探测，完成后按 `q` 退出。
 
@@ -91,7 +92,7 @@ iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
 | OpenAI Responses (`responses`) | 流式输出、工具调用、JSON Schema、`store`、`metadata` |
 | Anthropic Messages (`messages`) | 流式输出、工具调用、`stop_sequences`、`thinking` |
 
-`iuv list` 按协议分组，显示每个检查项的完整描述和可直接传给 `iuv probe --include` 的检查 ID。终端较窄时，描述会从 ID 下方的缩进行开始。
+`iuv list` 按协议分组，显示每个检查项的完整描述和可传给 `--include` 的检查 ID。终端较窄时，描述会从 ID 下方的缩进行开始。
 
 用 `iuv probe --help` 查看探测选项。默认使用基础模式。`--deep` 可能发送更多请求；深度检查 Responses 的 `store` 和 `metadata` 时，可能创建资源并在结束后尝试删除。
 
