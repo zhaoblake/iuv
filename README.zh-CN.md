@@ -20,7 +20,7 @@ iuv 是一个检查大模型 API 兼容性的命令行工具和 Go 库。它区�
 
 ### Windows
 
-- **WinGet：** 已准备好[包清单](packaging/winget/0.1.0)，但 iuv 尚未上架 WinGet 社区源。目前可使用下方的 ZIP 包安装。
+- **WinGet：** [已提交，待审核](https://github.com/microsoft/winget-pkgs/pull/495773)。iuv 上架 WinGet 社区源前，可使用下方的 ZIP 包安装。
 - **预编译包：** 从 [GitHub Releases](https://github.com/zhaoblake/iuv/releases) 下载以 `windows_amd64.zip`（x64）或 `windows_arm64.zip`（ARM64）结尾的压缩包。
 
 ### Linux

@@ -20,7 +20,7 @@ iuv is a CLI and Go library for checking LLM API compatibility. It distinguishes
 
 ### Windows
 
-- **WinGet:** The [package manifest](packaging/winget/0.1.0) is ready, but iuv is not yet available in the WinGet community repository. Use the release ZIP below in the meantime.
+- **WinGet:** [Submission pending](https://github.com/microsoft/winget-pkgs/pull/495773). Use the release ZIP below until iuv is available in the WinGet community repository.
 - **Precompiled binaries:** Download the `windows_amd64.zip` (x64) or `windows_arm64.zip` (ARM64) archive from [GitHub Releases](https://github.com/zhaoblake/iuv/releases).
 
 ### Linux
