@@ -19,19 +19,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install WinGet from its official release
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/microsoft/winget-cli/releases/download/v1.29.380'
+          $bundle = Join-Path $env:RUNNER_TEMP 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+          $deps = Join-Path $env:RUNNER_TEMP 'DesktopAppInstaller_Dependencies.zip'
+          Invoke-WebRequest "$base/$(Split-Path -Leaf $bundle)" -OutFile $bundle
+          Invoke-WebRequest "$base/$(Split-Path -Leaf $deps)" -OutFile $deps
+          $depsDir = Join-Path $env:RUNNER_TEMP 'winget-dependencies'
+          Expand-Archive -Path $deps -DestinationPath $depsDir
+          $x64Deps = @(Get-ChildItem -Path $depsDir -Recurse -Filter '*.appx' |
+            Where-Object { $_.FullName -match 'x64' } | ForEach-Object FullName)
+          Add-AppxPackage -Path $bundle -DependencyPath $x64Deps -ForceApplicationShutdown
       - name: Validate and install the latest manifest
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
-          Repair-WinGetPackageManager -AllUsers -Latest
-          $winget = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
-          if (-not $winget) {
-            $appInstaller = Get-AppxPackage -AllUsers -Name Microsoft.DesktopAppInstaller |
-              Sort-Object Version -Descending | Select-Object -First 1
-            $winget = Join-Path $appInstaller.InstallLocation 'winget.exe'
-          }
-
+          $appInstaller = Get-AppxPackage -Name Microsoft.DesktopAppInstaller
+          $winget = Join-Path $appInstaller.InstallLocation 'winget.exe'
+          & $winget --version
           $manifest = Get-ChildItem -Path packaging/winget -Directory |
             Sort-Object { [version]$_.Name } | Select-Object -Last 1
           & $winget validate --manifest $manifest.FullName
