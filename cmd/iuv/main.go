@@ -54,7 +54,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `iuv - LLM API protocol and parameter compatibility probes
 
 Usage:
-  iuv list [--protocol all|chat-completions|responses|messages] [--format table|json|markdown]
+  iuv list [--protocol all|chat-completions|responses|messages]
   iuv probe --base-url URL --model MODEL --api-key KEY [options]
   iuv version
 
@@ -66,11 +66,6 @@ Examples:
 The default --protocol all probes all three protocols.
 Requests may incur API charges; use list to inspect probes and --include to select them.
 Run iuv probe --help for all options.
-
-Statuses: supported = behavior verified; unsupported = rejected;
-          ineffective = constraint violation observed; accepted = effect unverified;
-          inconclusive = insufficient evidence; skipped = not run.
-Probe exit codes: 0 = report complete regardless of check results; 1 = configuration or execution error.
 `)
 }
 

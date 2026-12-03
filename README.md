@@ -91,7 +91,9 @@ Exit code `0` means the run completed, not that checks passed. In CI, inspect th
 | OpenAI Responses (`responses`) | Streaming, tool calls, JSON Schema, `store`, `metadata` |
 | Anthropic Messages (`messages`) | Streaming, tool calls, `stop_sequences`, `thinking` |
 
-Run `iuv list` for all check IDs and `iuv probe --help` for options. Basic mode is the default. `--deep` may send more requests; deep checks for Responses `store` and `metadata` can create resources and attempt to delete them afterward.
+`iuv list` groups checks by protocol and shows each full description alongside the ID you can pass to `iuv probe --include`. In a narrow terminal, the description starts on an indented line below the ID.
+
+Run `iuv probe --help` for probe options. Basic mode is the default. `--deep` may send more requests; deep checks for Responses `store` and `metadata` can create resources and attempt to delete them afterward.
 
 ## Go library
 

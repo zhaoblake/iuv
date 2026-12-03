@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -38,24 +37,6 @@ func TestCLIVersion(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestListFilteredJSON(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	code := run([]string{"list", "--protocol", "messages, responses,messages", "--format", "json"}, &stdout, &stderr)
-	var got []iuv.CheckInfo
-	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil || code != 0 || stderr.Len() != 0 {
-		t.Fatalf("exit %d, stderr %q, decode %v", code, stderr.String(), err)
-	}
-	var want []iuv.CheckInfo
-	for _, c := range iuv.Checks() {
-		if c.Protocol != iuv.ChatCompletions {
-			want = append(want, c)
-		}
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("filtered catalog: %+v", got)
 	}
 }
 

@@ -91,7 +91,9 @@ iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
 | OpenAI Responses (`responses`) | 流式输出、工具调用、JSON Schema、`store`、`metadata` |
 | Anthropic Messages (`messages`) | 流式输出、工具调用、`stop_sequences`、`thinking` |
 
-用 `iuv list` 查看完整检查项，用 `iuv probe --help` 查看选项。默认使用基础模式。`--deep` 可能发送更多请求；深度检查 Responses 的 `store` 和 `metadata` 时，可能创建资源并在结束后尝试删除。
+`iuv list` 按协议分组，显示每个检查项的完整描述和可直接传给 `iuv probe --include` 的检查 ID。终端较窄时，描述会从 ID 下方的缩进行开始。
+
+用 `iuv probe --help` 查看探测选项。默认使用基础模式。`--deep` 可能发送更多请求；深度检查 Responses 的 `store` 和 `metadata` 时，可能创建资源并在结束后尝试删除。
 
 ## Go 库
 
