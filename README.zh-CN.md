@@ -6,10 +6,40 @@ iuv 是一个检查大模型 API 兼容性的命令行工具和 Go 库。它区�
 
 ## 安装
 
-- **预编译包（无需 Go）：** 如有已发布版本，从 [GitHub Releases](https://github.com/zhaoblake/iuv/releases) 下载对应系统和架构的压缩包。解压后，将 `iuv`（Windows 上为 `iuv.exe`）放入 `PATH` 中的目录。发布包可用 `checksums.txt` 校验。
-- **从源码安装：** 使用 Go 1.26 或更高版本，在仓库根目录运行 `go install ./cmd/iuv`。将 `GOBIN` 对应的目录加入 `PATH`（未设置时使用 `$GOPATH/bin`，通常是 `$HOME/go/bin`）。
+### macOS
 
-运行 `iuv version` 验证安装。
+- **Homebrew**（Apple 芯片和 Intel）：
+
+  ```sh
+  brew tap zhaoblake/iuv https://github.com/zhaoblake/iuv.git
+  brew install zhaoblake/iuv/iuv
+  ```
+
+  如果 Homebrew 要求显式信任，请在安装前运行 `brew trust --formula zhaoblake/iuv/iuv`。
+- **预编译包：** 从 [GitHub Releases](https://github.com/zhaoblake/iuv/releases) 下载以 `darwin_arm64.tar.gz`（Apple 芯片）或 `darwin_amd64.tar.gz`（Intel）结尾的压缩包。
+
+### Windows
+
+- **WinGet：** 已准备好[包清单](packaging/winget/0.1.0)，但 iuv 尚未上架 WinGet 社区源。目前可使用下方的 ZIP 包安装。
+- **预编译包：** 从 [GitHub Releases](https://github.com/zhaoblake/iuv/releases) 下载以 `windows_amd64.zip`（x64）或 `windows_arm64.zip`（ARM64）结尾的压缩包。
+
+### Linux
+
+- **预编译包：** 从 [GitHub Releases](https://github.com/zhaoblake/iuv/releases) 下载以 `linux_amd64.tar.gz` 或 `linux_arm64.tar.gz` 结尾的压缩包。
+
+手动安装无需 Go。先用 `checksums.txt` 校验压缩包，再解压并将 `iuv`（Windows 上为 `iuv.exe`）放入 `PATH` 中的目录。
+
+### 从源码构建
+
+使用 Go 1.26 或更高版本：
+
+```sh
+go install github.com/zhaoblake/iuv/cmd/iuv@latest
+```
+
+如果使用本地检出的源码，在仓库根目录运行 `go install ./cmd/iuv`。将 `GOBIN` 对应的目录加入 `PATH`（未设置时使用 `$GOPATH/bin`，通常是 `$HOME/go/bin`）。
+
+无论采用哪种方式，均可运行 `iuv version` 验证安装。
 
 ## 快速开始
 

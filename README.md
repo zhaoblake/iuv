@@ -4,12 +4,42 @@ English · [简体中文](README.zh-CN.md)
 
 iuv is a CLI and Go library for checking LLM API compatibility. It distinguishes **accepting a parameter** from **honoring it**: if `stream=true` gets HTTP 200 but returns ordinary JSON instead of SSE, iuv reports `ineffective`. Results apply only to the endpoint, model, and settings tested.
 
-## Install
+## Installation
 
-- **Binary (no Go required):** Download the archive for your OS and architecture from [GitHub Releases](https://github.com/zhaoblake/iuv/releases), if available. Extract it and put `iuv` (`iuv.exe` on Windows) in a directory on your `PATH`. Releases include `checksums.txt` for verification.
-- **From source:** With Go 1.26 or later, run `go install ./cmd/iuv` from the repository root. Add `GOBIN` to your `PATH` (`$GOPATH/bin` if unset, typically `$HOME/go/bin`).
+### macOS
 
-Run `iuv version` to verify the installation.
+- **Homebrew** (Apple Silicon and Intel):
+
+  ```sh
+  brew tap zhaoblake/iuv https://github.com/zhaoblake/iuv.git
+  brew install zhaoblake/iuv/iuv
+  ```
+
+  If Homebrew requires explicit trust, run `brew trust --formula zhaoblake/iuv/iuv` before installing.
+- **Precompiled binaries:** Download the `darwin_arm64.tar.gz` (Apple Silicon) or `darwin_amd64.tar.gz` (Intel) archive from [GitHub Releases](https://github.com/zhaoblake/iuv/releases).
+
+### Windows
+
+- **WinGet:** The [package manifest](packaging/winget/0.1.0) is ready, but iuv is not yet available in the WinGet community repository. Use the release ZIP below in the meantime.
+- **Precompiled binaries:** Download the `windows_amd64.zip` (x64) or `windows_arm64.zip` (ARM64) archive from [GitHub Releases](https://github.com/zhaoblake/iuv/releases).
+
+### Linux
+
+- **Precompiled binaries:** Download the `linux_amd64.tar.gz` or `linux_arm64.tar.gz` archive from [GitHub Releases](https://github.com/zhaoblake/iuv/releases).
+
+For a manual install, verify the archive against `checksums.txt`, extract it, and put `iuv` (`iuv.exe` on Windows) in a directory on your `PATH`. No Go installation is needed.
+
+### Build from source
+
+With Go 1.26 or later:
+
+```sh
+go install github.com/zhaoblake/iuv/cmd/iuv@latest
+```
+
+To build from a local checkout instead, run `go install ./cmd/iuv` from the repository root. Add `GOBIN` to your `PATH` (`$GOPATH/bin` if unset, typically `$HOME/go/bin`).
+
+For any installation method, run `iuv version` to verify the install.
 
 ## Quick start
 

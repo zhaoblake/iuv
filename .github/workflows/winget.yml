@@ -1,0 +1,45 @@
+name: WinGet package
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packaging/winget/**
+      - .github/workflows/winget.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-install:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate and install the latest manifest
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
+          Repair-WinGetPackageManager -AllUsers -Latest
+          $winget = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
+          if (-not $winget) {
+            $appInstaller = Get-AppxPackage -AllUsers -Name Microsoft.DesktopAppInstaller |
+              Sort-Object Version -Descending | Select-Object -First 1
+            $winget = Join-Path $appInstaller.InstallLocation 'winget.exe'
+          }
+
+          $manifest = Get-ChildItem -Path packaging/winget -Directory |
+            Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          & $winget validate --manifest $manifest.FullName
+          & $winget settings --enable LocalManifestFiles
+          & $winget install --manifest $manifest.FullName --scope user --disable-interactivity --accept-package-agreements --accept-source-agreements
+
+          $env:PATH += ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          $actual = iuv version
+          if ($actual -ne "iuv v$($manifest.Name)") {
+            throw "Unexpected version: $actual"
+          }
