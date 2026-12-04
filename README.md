@@ -54,11 +54,13 @@ iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
 
 `list` sends no requests. `probe` sends real requests and may incur charges. Each run requires exactly one `--protocol`: `chat-completions`, `responses`, or `messages`. To check multiple protocols, run `probe` separately for each. Use `--include` to narrow the checks within the selected protocol; the example checks only streaming and its required baseline. If the baseline fails, the remaining checks are skipped.
 
-For the interactive dashboard, omit `--format` and `--output` and run in a terminal. Use `↑` / `↓` to select a check, `PgUp` / `PgDn` to page through details, `Ctrl+C` to cancel, and `q` to quit after completion.
+Run `iuv --help` for a quick start or `iuv probe --help` for the required flags and defaults. In a terminal, omit `--format` and `--output` to see the report fill in as checks finish. If it doesn't fit, use `↑` / `↓` or `PgUp` / `PgDn` to scroll, and `f` to return to the top. Press `Ctrl+C` to cancel a running probe. When the probe finishes, it prints the full report to your terminal scrollback without waiting for input. Set `NO_COLOR=1` to keep the same layout without colors.
 
 ## Read the report
 
-Excerpt from a run where the endpoint returned ordinary JSON instead of streaming:
+The default report (`--format text`, replacing `--format table`) starts with the run state and result counts. The `resolved` count includes checks that were skipped, not just checks that sent requests. **ATTENTION** lists `unsupported`, `ineffective`, and `inconclusive` checks in that order with their reasons. **OTHER RESULTS** retains the remaining checks, including `accepted` and `skipped`. If nothing needs attention, the report shows a single **RESULTS** section. Use `--format json` to read results programmatically instead of parsing the text layout.
+
+JSON excerpt from a run where the endpoint returned ordinary JSON instead of streaming:
 
 ```json
 {

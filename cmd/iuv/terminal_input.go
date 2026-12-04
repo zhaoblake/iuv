@@ -16,8 +16,6 @@ const (
 	keyEnd
 	keyPageUp
 	keyPageDown
-	keyFollow
-	keyQuit
 	keyCancel
 )
 
@@ -67,14 +65,10 @@ func (d *keyDecoder) decode(data []byte) []progressKey {
 			keys = append(keys, keyUp)
 		case 'j':
 			keys = append(keys, keyDown)
-		case 'g':
+		case 'g', 'f':
 			keys = append(keys, keyHome)
 		case 'G':
 			keys = append(keys, keyEnd)
-		case 'f':
-			keys = append(keys, keyFollow)
-		case 'q':
-			keys = append(keys, keyQuit)
 		}
 	}
 	return keys

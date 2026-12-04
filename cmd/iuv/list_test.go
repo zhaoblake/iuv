@@ -10,7 +10,7 @@ import (
 	"github.com/zhaoblake/iuv"
 )
 
-func TestListTableGroupsChecks(t *testing.T) {
+func TestListGroupsChecks(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		flags     []string
@@ -33,7 +33,7 @@ func TestListTableGroupsChecks(t *testing.T) {
 						ids = append(ids, string(check.ID))
 					}
 				}
-				want = append(want, fmt.Sprintf("%s (%d)", protocolName(protocol), len(ids)))
+				want = append(want, fmt.Sprintf("%s | %d checks", protocolName(protocol), len(ids)))
 				want = append(want, ids...)
 			}
 			for line := range strings.SplitSeq(out.String(), "\n") {
@@ -52,22 +52,26 @@ func TestListTableGroupsChecks(t *testing.T) {
 	}
 }
 
-func TestRenderListTableAdaptsToWidth(t *testing.T) {
+func TestCatalogUsesTerminalForeground(t *testing.T) {
+	v := textView{width: 100, color: true, unicode: true}
+	output := strings.Join(v.catalog(iuv.Checks()), "\n")
+	if !strings.Contains(output, "\x1b[1;39mAnthropic Messages · ") || strings.Contains(output, "\x1b[38;") {
+		t.Fatal("the colored catalog should use the terminal's default foreground, with bold headings")
+	}
+}
+
+func TestCatalogAdaptsToWidth(t *testing.T) {
 	const descriptionStart = "Validate a non-streaming request"
 	for _, width := range []int{80, 100} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			var out bytes.Buffer
-			if err := renderListTable(&out, iuv.Checks(), width); err != nil {
-				t.Fatal(err)
-			}
-			lines := strings.Split(out.String(), "\n")
+			lines := (textView{width: width}).catalog(iuv.Checks())
 			id := "  " + string(iuv.CheckChatCompletionsBaseline)
 			if width == 80 {
 				if lines[1] != id || !strings.HasPrefix(lines[2], "    "+descriptionStart) {
-					t.Errorf("want stacked ID and indented description, got %q", lines[1:3])
+					t.Errorf("want stacked ID and indented description, got %q", lines[:3])
 				}
 			} else if remainder, ok := strings.CutPrefix(lines[1], id); !ok || !strings.HasPrefix(remainder, "   ") || !strings.HasPrefix(strings.TrimSpace(remainder), descriptionStart) {
-				t.Errorf("want ID and the start of the description on the same line, got %q", lines[1])
+				t.Errorf("want ID and description directly beneath the protocol, got %q", lines[:2])
 			}
 			for _, line := range lines {
 				if len(line) > width {
@@ -78,7 +82,7 @@ func TestRenderListTableAdaptsToWidth(t *testing.T) {
 	}
 }
 
-func TestRenderListTableWrapsDescriptionWithoutLosingWords(t *testing.T) {
+func TestCatalogWrapsDescriptionWithoutLosingWords(t *testing.T) {
 	var check iuv.CheckInfo
 	for _, candidate := range iuv.Checks() {
 		if candidate.ID == iuv.CheckResponsesStore {
@@ -91,21 +95,17 @@ func TestRenderListTableWrapsDescriptionWithoutLosingWords(t *testing.T) {
 	}
 	for _, width := range []int{80, 100} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			var out bytes.Buffer
-			if err := renderListTable(&out, []iuv.CheckInfo{check}, width); err != nil {
-				t.Fatal(err)
-			}
-			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-			if len(lines) < 3 {
-				t.Fatalf("expected wrapped description, got %q", lines)
-			}
+			lines := (textView{width: width}).catalog([]iuv.CheckInfo{check})
 			start, indent := 2, 4
 			if width >= 90 {
 				start, indent = 1, len("  "+string(check.ID)+"   ")
 			}
+			if len(lines) < start+2 {
+				t.Fatalf("expected wrapped description, got %q", lines)
+			}
 			parts := make([]string, 0, len(lines)-start)
 			for i, line := range lines[start:] {
-				if len(line) <= indent || len(line) > width || (i+start != 1 && !strings.HasPrefix(line, strings.Repeat(" ", indent))) {
+				if len(line) <= indent || len(line) > width || ((width < 90 || i > 0) && !strings.HasPrefix(line, strings.Repeat(" ", indent))) {
 					t.Fatalf("wrong width or indentation: %q", line)
 				}
 				parts = append(parts, line[indent:])
@@ -118,11 +118,11 @@ func TestRenderListTableWrapsDescriptionWithoutLosingWords(t *testing.T) {
 }
 
 func TestListRejectsFormatFlag(t *testing.T) {
-	for _, format := range []string{"table", "markdown", "json"} {
+	for _, format := range []string{"text", "markdown", "json"} {
 		t.Run(format, func(t *testing.T) {
 			var out, stderr bytes.Buffer
 			code := run([]string{"list", "--format", format}, &out, &stderr)
-			if code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "flag provided but not defined: -format") {
+			if code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "Unknown option.") {
 				t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 			}
 		})

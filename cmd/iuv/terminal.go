@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zhaoblake/iuv"
 	"golang.org/x/term"
 )
 
@@ -20,8 +19,6 @@ type terminal struct {
 	columns    int
 	height     int
 	started    bool
-	checks     []iuv.CheckID
-	timeout    time.Duration
 	input      <-chan []byte
 	closeInput func()
 }
@@ -41,7 +38,7 @@ func openTerminal(w io.Writer) *terminal {
 		return nil
 	}
 	t := &terminal{
-		writer: w, restore: restore, color: true,
+		writer: w, restore: restore, color: os.Getenv("NO_COLOR") == "",
 		size: func() (int, int) {
 			width, height, err := term.GetSize(int(f.Fd()))
 			if err != nil || width < 1 || height < 1 {
@@ -71,14 +68,9 @@ func (t *terminal) close() {
 	}
 }
 
-func (t *terminal) resized() bool {
-	columns, height := t.size()
-	return columns != t.columns || height != t.height
-}
-
 func (t *terminal) draw(p *progress, now time.Time) error {
 	columns, height := t.size()
-	view := progressView{width: max(1, columns-1), color: t.color}
+	view := textView{width: max(1, columns-1), color: t.color, unicode: true}
 	frame := view.dashboard(p, now, height)
 	var out strings.Builder
 	if !t.started {

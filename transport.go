@@ -101,7 +101,7 @@ func (c *Client) request(ctx context.Context, protocol Protocol, req request, no
 		if streaming {
 			httpReq.Header.Set("Accept", "text/event-stream")
 		}
-		httpReq.Header.Set("User-Agent", "iuv/0.1.0")
+		httpReq.Header.Set("User-Agent", "iuv/0.2.0")
 		if protocol == Messages {
 			httpReq.Header.Set("anthropic-version", "2023-06-01")
 			if c.cfg.APIKey != "" {

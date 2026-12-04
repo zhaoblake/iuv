@@ -41,19 +41,3 @@ func selectCheckIDs(protocol iuv.Protocol, include string) ([]iuv.CheckID, error
 	}
 	return ids, nil
 }
-
-func selectedProtocols(ids []iuv.CheckID) []iuv.Protocol {
-	wanted := make(map[iuv.CheckID]bool, len(ids))
-	for _, id := range ids {
-		wanted[id] = true
-	}
-	seen := make(map[iuv.Protocol]bool)
-	var protocols []iuv.Protocol
-	for _, item := range iuv.Checks() {
-		if wanted[item.ID] && !seen[item.Protocol] {
-			seen[item.Protocol] = true
-			protocols = append(protocols, item.Protocol)
-		}
-	}
-	return protocols
-}

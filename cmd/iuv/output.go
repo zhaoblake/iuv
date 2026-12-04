@@ -7,15 +7,31 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"text/tabwriter"
+	"time"
 	"unicode"
 
 	"github.com/zhaoblake/iuv"
 )
 
-func fail(stderr io.Writer, message string) int { fmt.Fprintln(stderr, message); return 1 }
+func fail(stderr io.Writer, category, message, hint string) int {
+	_ = writeText(stderr, func(v textView) []string {
+		lines := v.parts(v.paint("Error", "1;"+colorRed), category)
+		lines = append(lines, "")
+		lines = append(lines, v.prose(message, colorText)...)
+		if hint != "" {
+			lines = append(lines, v.prose("See: "+hint, colorText)...)
+		}
+		return lines
+	})
+	return 1
+}
+
+func configError(stderr io.Writer, command, message string) int {
+	return fail(stderr, "Configuration", message, "iuv "+command+" --help")
+}
+
 func validFormat(format string) bool {
-	return format == "json" || format == "table" || format == "markdown"
+	return format == "json" || format == "text" || format == "markdown"
 }
 func encodeJSON(w io.Writer, value any) error {
 	e := json.NewEncoder(w)
@@ -37,10 +53,94 @@ func protocolName(protocol iuv.Protocol) string {
 	}
 }
 
-func renderReport(w io.Writer, format string, report *iuv.Report) error {
-	if format == "json" {
+func renderReport(w io.Writer, format string, report *iuv.Report, protocol iuv.Protocol, runErr error) error {
+	switch format {
+	case "json":
 		return encodeJSON(w, report)
+	case "markdown":
+		return renderMarkdownReport(w, report)
+	case "text":
+		return writeText(w, func(v textView) []string { return v.report(report, protocol, runErr) })
+	default:
+		return fmt.Errorf("unsupported output format: %s", format)
 	}
+}
+
+func (v textView) report(report *iuv.Report, protocol iuv.Protocol, err error) []string {
+	counts := map[iuv.Status]int{}
+	for _, result := range report.Results {
+		counts[result.Status]++
+	}
+	total := len(report.Results)
+	lines := v.probeContext(report.BaseURL, report.Model, protocol)
+	lines = append(lines, v.runLines(runState(err), total, total, report.RequestCount, time.Duration(report.DurationMS)*time.Millisecond)...)
+	if summary := v.statusLines(counts); len(summary) != 0 {
+		lines = append(lines, "")
+		lines = append(lines, summary...)
+	}
+	if results := v.reportResults(report.Results, false); len(results) != 0 {
+		lines = append(lines, "")
+		lines = append(lines, results...)
+	}
+	return lines
+}
+
+// reportResults is shared by the live viewport and the final text report.
+// The viewport wraps wide IDs rather than letting them push terminal rows down.
+func (v textView) reportResults(results []iuv.Result, wrapIDs bool) []string {
+	var groups [otherPriority + 1][]iuv.Result
+	for _, result := range results {
+		priority := attentionPriority(result.Status)
+		groups[priority] = append(groups[priority], result)
+	}
+	var lines []string
+	addResult := func(result iuv.Result) {
+		id := cleanCell(string(result.ID))
+		if v.width < displayWidth(v.status(result.Status))+2+displayWidth(id) {
+			lines = append(lines, v.status(result.Status))
+			lines = append(lines, v.resultID(id, wrapIDs)...)
+		} else {
+			lines = append(lines, v.resultLabel(result.Status, v.resultID(id, false)[0]))
+		}
+		lines = append(lines, v.indent(result.Reason, "  ", colorText)...)
+		if verification := result.Verification; verification != nil {
+			cleanup := ""
+			if verification.Cleanup != nil {
+				cleanup = verification.Cleanup.Status
+			}
+			lines = append(lines, v.verification(verification.Method, verification.ValidSamples, verification.PlannedSamples, cleanup)...)
+		}
+	}
+	addSection := func(title string, groups ...[]iuv.Result) {
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, v.section(title))
+		start := len(lines)
+		for _, group := range groups {
+			for _, result := range group {
+				if len(lines) > start {
+					lines = append(lines, "")
+				}
+				addResult(result)
+			}
+		}
+	}
+	attention := len(groups[0])+len(groups[1])+len(groups[2]) != 0
+	if attention {
+		addSection("ATTENTION", groups[:otherPriority]...)
+	}
+	if others := groups[otherPriority]; len(others) > 0 {
+		title := "RESULTS"
+		if attention {
+			title = "OTHER RESULTS"
+		}
+		addSection(title, others)
+	}
+	return lines
+}
+
+func renderMarkdownReport(w io.Writer, report *iuv.Report) error {
 	rows := make([][]string, 0, len(report.Results))
 	deep := false
 	for _, result := range report.Results {
@@ -64,7 +164,30 @@ func renderReport(w io.Writer, format string, report *iuv.Report) error {
 	if deep {
 		columns = append(columns, "Verification", "Samples")
 	}
-	return renderRows(w, format, columns, rows)
+	write := func(cells []string) error {
+		escaped := make([]string, len(cells))
+		for i, cell := range cells {
+			escaped[i] = strings.NewReplacer("\\", "\\\\", "|", "\\|", "<", "&lt;", ">", "&gt;").Replace(cleanCell(cell))
+		}
+		_, err := fmt.Fprintln(w, "| "+strings.Join(escaped, " | ")+" |")
+		return err
+	}
+	if err := write(columns); err != nil {
+		return err
+	}
+	separator := make([]string, len(columns))
+	for i := range separator {
+		separator[i] = "---"
+	}
+	if err := write(separator); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := write(row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func cleanCell(value string) string {
@@ -74,49 +197,6 @@ func cleanCell(value string) string {
 		}
 		return r
 	}, value)
-}
-
-func renderRows(w io.Writer, format string, columns []string, rows [][]string) error {
-	if format == "markdown" {
-		write := func(cells []string) error {
-			escaped := make([]string, len(cells))
-			for i, cell := range cells {
-				escaped[i] = strings.NewReplacer("\\", "\\\\", "|", "\\|", "<", "&lt;", ">", "&gt;").Replace(cleanCell(cell))
-			}
-			_, err := fmt.Fprintln(w, "| "+strings.Join(escaped, " | ")+" |")
-			return err
-		}
-		if err := write(columns); err != nil {
-			return err
-		}
-		separator := make([]string, len(columns))
-		for i := range separator {
-			separator[i] = "---"
-		}
-		if err := write(separator); err != nil {
-			return err
-		}
-		for _, row := range rows {
-			if err := write(row); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(tw, strings.Join(columns, "\t")); err != nil {
-		return err
-	}
-	for _, row := range rows {
-		cells := make([]string, len(row))
-		for i, cell := range row {
-			cells[i] = cleanCell(cell)
-		}
-		if _, err := fmt.Fprintln(tw, strings.Join(cells, "\t")); err != nil {
-			return err
-		}
-	}
-	return tw.Flush()
 }
 
 // writeFile atomically replaces the destination and keeps reports private,

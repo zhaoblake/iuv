@@ -54,11 +54,13 @@ iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
 
 `list` 不发送请求。`probe` 会发送真实请求，可能产生费用。每次必须用 `--protocol` 指定一种协议：`chat-completions`、`responses` 或 `messages`。要检查多种协议，请分别运行 `probe`。可用 `--include` 缩小所选协议的检查范围；示例只检查流式输出及其必需的基线。基线未通过时，会跳过其余检查。
 
-在交互终端中省略 `--format` 和 `--output` 即可查看实时面板。按 `↑` / `↓` 选择检查项，`PgUp` / `PgDn` 翻看详情，`Ctrl+C` 取消探测，完成后按 `q` 退出。
+运行 `iuv --help` 查看上手示例，或运行 `iuv probe --help` 查看必填参数和默认值。在交互终端中省略 `--format` 和 `--output`，就能看到报告随检查完成逐项更新。内容超出一屏时，用 `↑` / `↓` 或 `PgUp` / `PgDn` 滚动，按 `f` 回到顶部。运行中按 `Ctrl+C` 取消；探测完成后自动输出完整报告并保留在终端滚动记录中，无需按键。设置 `NO_COLOR=1` 可关闭配色，不改变布局。
 
 ## 解读报告
 
-接口返回普通 JSON 而非流式响应时，报告示例如下（节选）：
+默认报告使用 `--format text`（替代 `--format table`），先列运行状态和结果计数；`resolved` 包含被跳过的检查，不代表实际发过请求。报告在 **ATTENTION** 中按 `unsupported`、`ineffective`、`inconclusive` 的顺序列出问题及原因。`accepted`、`skipped` 等其余结果保留在 **OTHER RESULTS** 中；没有问题时只显示 **RESULTS**。脚本和 CI 建议用 `--format json`，不要解析默认文本布局。
+
+接口返回普通 JSON 而非流式响应时，JSON 报告示例如下（节选）：
 
 ```json
 {

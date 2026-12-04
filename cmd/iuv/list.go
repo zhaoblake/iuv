@@ -4,42 +4,43 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"strings"
 
 	"github.com/zhaoblake/iuv"
 )
 
 func list(args []string, stdout, stderr io.Writer) int {
-	f := flags("iuv list", stderr)
-	protocolFlag := f.String("protocol", "all", "protocols, separated by commas")
+	f := flags("iuv list")
+	protocolFlag := f.String("protocol", "all", "`PROTOCOLS`: chat-completions, responses, and messages, separated by commas, or all.")
 	if err := f.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			listUsage(stderr, f)
 			return 0
 		}
-		return 1
+		return configError(stderr, "list", flagErrorMessage(f, err))
 	}
 	if f.NArg() != 0 {
-		return fail(stderr, "list does not accept positional arguments")
+		return configError(stderr, "list", "list does not accept positional arguments")
 	}
-	protocols := []iuv.Protocol{iuv.ChatCompletions, iuv.Responses, iuv.Messages}
+	var selected map[iuv.Protocol]bool
 	if *protocolFlag != "all" {
-		var err error
-		protocols, err = parseProtocols(*protocolFlag)
-		if err != nil {
-			return fail(stderr, err.Error())
+		selected = make(map[iuv.Protocol]bool)
+		for part := range strings.SplitSeq(*protocolFlag, ",") {
+			protocol, err := parseProtocol(part)
+			if err != nil {
+				return configError(stderr, "list", err.Error())
+			}
+			selected[protocol] = true
 		}
-	}
-	selected := make(map[iuv.Protocol]bool, len(protocols))
-	for _, protocol := range protocols {
-		selected[protocol] = true
 	}
 	var checks []iuv.CheckInfo
 	for _, check := range iuv.Checks() {
-		if selected[check.Protocol] {
+		if selected == nil || selected[check.Protocol] {
 			checks = append(checks, check)
 		}
 	}
-	if err := writeListTable(stdout, checks); err != nil {
-		return fail(stderr, "failed to write results: "+err.Error())
+	if err := writeText(stdout, func(v textView) []string { return v.catalog(checks) }); err != nil {
+		return fail(stderr, "Output", "failed to write results: "+err.Error(), "")
 	}
 	return 0
 }

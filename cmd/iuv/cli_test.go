@@ -40,6 +40,17 @@ func TestCLIVersion(t *testing.T) {
 	}
 }
 
+func TestVersionCommandsPrintOnlyTheVersionLine(t *testing.T) {
+	info, _ := debug.ReadBuildInfo()
+	want := "iuv " + cliVersion(version, info) + "\n"
+	for _, command := range []string{"version", "--version"} {
+		var out, stderr bytes.Buffer
+		if code := run([]string{command}, &out, &stderr); code != 0 || out.String() != want || stderr.Len() != 0 {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", command, code, out.String(), stderr.String())
+		}
+	}
+}
+
 func TestInvalidProbeHasNoSideEffects(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("invalid command sent an HTTP request") }))
 	defer srv.Close()
@@ -55,18 +66,19 @@ func TestInvalidProbeHasNoSideEffects(t *testing.T) {
 		{"include without protocol", []string{"--include", "responses.store"}, "--protocol is required"},
 		{"empty protocol", []string{"--protocol="}, "--protocol is required"},
 		{"blank protocol", []string{"--protocol", " "}, "--protocol is required"},
-		{"all protocols shorthand", []string{"--protocol=all"}, `unknown protocol "all"`},
+		{"all protocols shorthand", []string{"--protocol=all"}, "unknown protocol"},
 		{"all mixed with explicit protocol", []string{"--protocol=responses,all"}, "--protocol accepts exactly one protocol"},
 		{"multiple protocols", []string{"--protocol=responses,messages"}, "--protocol accepts exactly one protocol"},
 		{"duplicate protocols", []string{"--protocol=responses,responses"}, "--protocol accepts exactly one protocol"},
 		{"repeated protocol flag", []string{"--protocol=responses", "--protocol=messages"}, "--protocol accepts exactly one protocol"},
-		{"unknown protocol", []string{"--protocol=unknown"}, `unknown protocol "unknown"`},
+		{"unknown protocol", []string{"--protocol=unknown"}, "unknown protocol"},
 		{"empty include item", []string{"--protocol=responses", "--include", "responses.store,"}, "include must not contain empty check IDs"},
 		{"unknown check", []string{"--protocol=responses", "--include", "responses.missing"}, `unknown check "responses.missing"`},
 		{"wrong protocol", []string{"--protocol=messages", "--include", "responses.store"}, "belongs to an unselected protocol"},
-		{"removed depth flag", []string{"--protocol=responses", "--depth", "deep"}, "flag provided but not defined: -depth"},
+		{"removed depth flag", []string{"--protocol=responses", "--depth", "deep"}, "Unknown option."},
 		{"concurrency", []string{"--protocol=responses", "--concurrency", "129"}, "concurrency must be 1..128"},
 		{"format", []string{"--protocol=responses", "--format", "xml"}, "unsupported output format: xml"},
+		{"retired table format", []string{"--protocol=responses", "--format", "table"}, "unsupported output format: table"},
 		{"unexpected argument", []string{"--protocol=responses", "extra"}, "probe does not accept positional arguments"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -197,13 +209,13 @@ func TestProbeDeepFlag(t *testing.T) {
 
 func TestHumanReportsShowEvidenceAndEscapeCells(t *testing.T) {
 	r := &iuv.Report{Results: []iuv.Result{{ID: iuv.CheckMessagesTemperature, Protocol: iuv.Messages, Status: iuv.Inconclusive, Reason: "a|b<note>\nnext\x1b", Verification: &iuv.Verification{Method: "statistical", ValidSamples: 4, PlannedSamples: 180}}}}
-	for _, format := range []string{"markdown", "table"} {
+	for _, format := range []string{"markdown", "text"} {
 		var out bytes.Buffer
-		if err := renderReport(&out, format, r); err != nil {
+		if err := renderReport(&out, format, r, iuv.Messages, nil); err != nil {
 			t.Fatal(err)
 		}
 		s := out.String()
-		for _, want := range []string{"Verification", "Samples", "statistical", "4/180", "messages.temperature", "Anthropic Messages"} {
+		for _, want := range []string{"Verification", "Samples", "statistical", "4/180", "messages.temperature"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("%s: missing %q in %q", format, want, s)
 			}
@@ -211,8 +223,8 @@ func TestHumanReportsShowEvidenceAndEscapeCells(t *testing.T) {
 		if strings.ContainsAny(s, "\x1b") || strings.Contains(s, "\nnext") {
 			t.Errorf("raw controls: %q", s)
 		}
-		if format == "markdown" && !strings.Contains(s, `a\|b&lt;note&gt; next`) {
-			t.Errorf("unescaped markdown: %q", s)
+		if format == "markdown" && !strings.Contains(s, `| Anthropic Messages | inconclusive | a\|b&lt;note&gt; next`) {
+			t.Errorf("unexpected markdown: %q", s)
 		}
 	}
 }

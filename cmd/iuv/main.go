@@ -2,11 +2,13 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
 	"github.com/zhaoblake/iuv"
@@ -45,52 +47,60 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "probe":
 		return probe(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "Unknown command %q; run iuv help for usage.\n", args[0])
-		return 1
+		return fail(stderr, "Unknown command", fmt.Sprintf("%q is not an iuv command.", args[0]), "iuv --help")
 	}
 }
 
-const probeUsage = "iuv probe --base-url URL --model MODEL --api-key KEY --protocol PROTOCOL [options]"
-
-func usage(w io.Writer) {
-	fmt.Fprint(w, `iuv - LLM API protocol and parameter compatibility probes
-
-Usage:
-  iuv list [--protocol all|chat-completions|responses|messages]
-  `+probeUsage+`
-  iuv version
-
-Examples:
-  iuv probe --base-url https://provider.example/v1 --model MODEL --api-key KEY --protocol chat-completions
-  iuv probe --base-url https://provider.example/v1 --model MODEL --api-key KEY --protocol responses --format json --output report.json
-  iuv probe --base-url http://localhost:3000/v1 --model MODEL --api-key KEY --protocol chat-completions --include chat-completions.stream
-
-For probe, specify exactly one protocol: chat-completions, responses, or messages.
-Requests may incur API charges; use list to inspect probes and --include to select them.
-Run iuv probe --help for all options.
-`)
-}
-
-func flags(name string, stderr io.Writer) *flag.FlagSet {
+func flags(name string) *flag.FlagSet {
 	f := flag.NewFlagSet(name, flag.ContinueOnError)
-	f.SetOutput(stderr)
+	// Format errors and explicit help separately instead of printing a full
+	// help screen after every typo.
+	f.SetOutput(io.Discard)
+	f.Usage = func() {}
 	return f
 }
 
-func parseProtocols(value string) ([]iuv.Protocol, error) {
-	var result []iuv.Protocol
-	seen := map[iuv.Protocol]bool{}
-	for part := range strings.SplitSeq(value, ",") {
-		p, err := parseProtocol(part)
-		if err != nil {
-			return nil, err
-		}
-		if !seen[p] {
-			result = append(result, p)
-			seen[p] = true
+// flag errors are unstructured and may contain arbitrary argument text. Keep
+// only registered flag names and their advertised value types. If the error's
+// format isn't recognized, fall back to a diagnostic made entirely by us.
+func flagErrorMessage(f *flag.FlagSet, err error) string {
+	message := err.Error()
+	if name, ok := strings.CutPrefix(message, "flag needs an argument: -"); ok {
+		if option := f.Lookup(name); option != nil {
+			metavar, _ := flag.UnquoteUsage(option)
+			return fmt.Sprintf("--%s requires an argument: %s.", option.Name, metavar)
 		}
 	}
-	return result, nil
+	for _, form := range [...]struct{ prefix, suffix string }{
+		{"invalid value ", " for flag -"},
+		{"invalid boolean value ", " for -"},
+	} {
+		value, ok := strings.CutPrefix(message, form.prefix)
+		if !ok {
+			continue
+		}
+		quoted, err := strconv.QuotedPrefix(value)
+		if err != nil {
+			break
+		}
+		tail, ok := strings.CutPrefix(value[len(quoted):], form.suffix)
+		name, _, delimited := strings.Cut(tail, ": ")
+		if option := f.Lookup(name); ok && delimited && option != nil {
+			metavar, _ := flag.UnquoteUsage(option)
+			if metavar == "" {
+				metavar = "true or false"
+			}
+			return fmt.Sprintf("Invalid value for --%s: expected %s.", option.Name, metavar)
+		}
+	}
+	switch {
+	case strings.HasPrefix(message, "flag provided but not defined:"):
+		return "Unknown option."
+	case strings.HasPrefix(message, "bad flag syntax:"):
+		return "Invalid option syntax."
+	default:
+		return "Invalid option or value."
+	}
 }
 
 func parseProtocol(value string) (iuv.Protocol, error) {
@@ -99,6 +109,6 @@ func parseProtocol(value string) (iuv.Protocol, error) {
 	case iuv.ChatCompletions, iuv.Responses, iuv.Messages:
 		return p, nil
 	default:
-		return "", fmt.Errorf("unknown protocol %q", value)
+		return "", errors.New("unknown protocol; expected chat-completions, responses, or messages")
 	}
 }
