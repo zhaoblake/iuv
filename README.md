@@ -52,7 +52,7 @@ iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
   --format json --output report.json
 ```
 
-`list` sends no requests. `probe` sends real requests and may incur charges. Each run requires exactly one `--protocol`: `chat-completions`, `responses`, or `messages`. To check multiple protocols, run `probe` separately for each. Use `--include` to narrow the checks within the selected protocol; the example checks only streaming and its required baseline. If the baseline fails, the remaining checks are skipped.
+`list` sends no requests. `probe` sends real requests and may incur charges. Each run requires exactly one `--protocol`: `chat-completions`, `responses`, or `messages`. To check multiple protocols, run `probe` separately for each. Without `--include`, the CLI runs every check for that protocol (equivalent to `Checks: iuv.AllChecks(protocol)` in the SDK). Use `--include` with one or more check IDs to narrow the selection; an explicitly empty `--include` is an error. The example checks only streaming and its required baseline. If the baseline fails, the remaining checks are skipped; see the baseline result for the evidence.
 
 Run `iuv --help` for a quick start or `iuv probe --help` for the required flags and defaults. In a terminal, omit `--format` and `--output` to see the report fill in as checks finish. If it doesn't fit, use `↑` / `↓` or `PgUp` / `PgDn` to scroll, and `f` to return to the top. Press `Ctrl+C` to cancel a running probe. When the probe finishes, it prints the full report to your terminal scrollback without waiting for input. Set `NO_COLOR=1` to keep the same layout without colors.
 
@@ -60,18 +60,20 @@ Run `iuv --help` for a quick start or `iuv probe --help` for the required flags 
 
 The default report (`--format text`, replacing `--format table`) starts with the run state and result counts. The `resolved` count includes checks that were skipped, not just checks that sent requests. **ATTENTION** lists `unsupported`, `ineffective`, and `inconclusive` checks in that order with their reasons. **OTHER RESULTS** retains the remaining checks, including `accepted` and `skipped`. If nothing needs attention, the report shows a single **RESULTS** section. Use `--format json` to read results programmatically instead of parsing the text layout.
 
-JSON excerpt from a run where the endpoint returned ordinary JSON instead of streaming:
+In JSON, `protocol` is a report-level field and each `check` is local to that protocol. Here is an excerpt from a run where the endpoint returned ordinary JSON instead of streaming:
 
 ```json
 {
+  "protocol": "chat-completions",
   "results": [
     {
-      "id": "chat-completions.stream",
+      "check": "stream",
+      "requested": true,
       "status": "ineffective",
       "reason": "Requested stream=true, but received a valid non-streaming JSON response"
     }
   ],
-  "request_count": 2
+  "http_attempts": 2
 }
 ```
 
@@ -94,26 +96,26 @@ Exit code `0` means the run completed, not that checks passed. In CI, inspect th
 | OpenAI Responses (`responses`) | Streaming, tool calls, JSON Schema, `store`, `metadata` |
 | Anthropic Messages (`messages`) | Streaming, tool calls, `stop_sequences`, `thinking` |
 
-`iuv list` groups checks by protocol and shows each full description alongside the ID you can pass to `--include`. In a narrow terminal, the description starts on an indented line below the ID.
+`iuv list` groups checks by protocol and shows each full description alongside the fully qualified check ID you can pass to `--include` (e.g. `responses.stream`). In the SDK the protocol is separate, so use the protocol-local check name `iuv.Stream`. In a narrow terminal, the description starts on an indented line below the ID.
 
-Run `iuv probe --help` for probe options. Basic mode is the default. `--deep` may send more requests; deep checks for Responses `store` and `metadata` can create resources and attempt to delete them afterward.
+Run `iuv probe --help` for probe options. Basic mode is the default. The baseline uses a minimal non-streaming request and leaves reasoning settings at provider defaults. Deep statistical checks (`temperature`, `top_p`, and `seed`, where available) request reasoning off for their own preflight and samples. If a provider rejects that request template during preflight, only that experiment is inconclusive.
+
+`--deep` may send more requests; deep checks for Responses `store` and `metadata` can create resources and attempt to delete them afterward.
 
 ## Go library
 
 Import `github.com/zhaoblake/iuv` to run the same checks in Go:
 
 ```go
-func checkStream(ctx context.Context, cfg iuv.Config) (iuv.Result, error) {
-	client, err := iuv.New(cfg)
-	if err != nil {
-		return iuv.Result{}, err
-	}
-	id := iuv.CheckChatCompletionsStream
-	report, err := client.ValidateChecks(ctx, []iuv.CheckID{id})
-	if err != nil {
-		return iuv.Result{}, err
-	}
-	result, _ := report.Find(id)
-	return result, nil
+client, err := iuv.NewClient(iuv.Config{BaseURL: baseURL, APIKey: apiKey})
+if err != nil { return err }
+report, err := client.Probe(ctx, iuv.ProbeRequest{
+	Model: model, Protocol: iuv.Responses, Checks: []iuv.Check{iuv.Stream, iuv.Tools},
+})
+if err != nil { return err } // A canceled run can return a partial report.
+if !report.AllSupported() {
+	for _, r := range report.Unverified() { log.Printf("%s: %s (%s)", r.Check, r.Status, r.Reason) }
 }
 ```
+
+Reuse a client across models. `Config.AttemptTimeout` bounds one HTTP attempt; use a context deadline for the whole probe. Leave `Checks` nil or pass `[]iuv.Check{iuv.Baseline}` to probe only the baseline. An explicitly empty slice is rejected. Use `iuv.AllChecks(protocol)` for a full run or `iuv.Catalog()` to inspect check descriptions across protocols without sending requests. Checks run serially by default. Set `Concurrency` to opt into parallel checks, `Deep: true` for additional experiments, or `Observer` for progress events. `report.Find(iuv.Stream)` looks up one result. `report.HTTPAttempts` includes all HTTP attempts started, including retries and cleanup.

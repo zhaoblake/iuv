@@ -52,7 +52,7 @@ iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
   --format json --output report.json
 ```
 
-`list` 不发送请求。`probe` 会发送真实请求，可能产生费用。每次必须用 `--protocol` 指定一种协议：`chat-completions`、`responses` 或 `messages`。要检查多种协议，请分别运行 `probe`。可用 `--include` 缩小所选协议的检查范围；示例只检查流式输出及其必需的基线。基线未通过时，会跳过其余检查。
+`list` 不发送请求。`probe` 会发送真实请求，可能产生费用。每次必须用 `--protocol` 指定一种协议：`chat-completions`、`responses` 或 `messages`。要检查多种协议，请分别运行 `probe`。CLI 不带 `--include` 时检查该协议的全部项目，等价于 SDK 中显式传入 `Checks: iuv.AllChecks(protocol)`。可用 `--include` 指定一个或多个检查 ID 来缩小范围，显式传空值会报错。示例只检查流式输出及其必需的基线。基线未通过时，会跳过其余检查；失败证据见基线结果。
 
 运行 `iuv --help` 查看上手示例，或运行 `iuv probe --help` 查看必填参数和默认值。在交互终端中省略 `--format` 和 `--output`，就能看到报告随检查完成逐项更新。内容超出一屏时，用 `↑` / `↓` 或 `PgUp` / `PgDn` 滚动，按 `f` 回到顶部。运行中按 `Ctrl+C` 取消；探测完成后自动输出完整报告并保留在终端滚动记录中，无需按键。设置 `NO_COLOR=1` 可关闭配色，不改变布局。
 
@@ -60,18 +60,20 @@ iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
 
 默认报告使用 `--format text`（替代 `--format table`），先列运行状态和结果计数；`resolved` 包含被跳过的检查，不代表实际发过请求。报告在 **ATTENTION** 中按 `unsupported`、`ineffective`、`inconclusive` 的顺序列出问题及原因。`accepted`、`skipped` 等其余结果保留在 **OTHER RESULTS** 中；没有问题时只显示 **RESULTS**。脚本和 CI 建议用 `--format json`，不要解析默认文本布局。
 
-接口返回普通 JSON 而非流式响应时，JSON 报告示例如下（节选）：
+JSON 报告只在顶层记录 `protocol`，每项结果的 `check` 是协议内的检查名。接口返回普通 JSON 而非流式响应时，报告如下（节选）：
 
 ```json
 {
+  "protocol": "chat-completions",
   "results": [
     {
-      "id": "chat-completions.stream",
+      "check": "stream",
+      "requested": true,
       "status": "ineffective",
       "reason": "Requested stream=true, but received a valid non-streaming JSON response"
     }
   ],
-  "request_count": 2
+  "http_attempts": 2
 }
 ```
 
@@ -94,26 +96,26 @@ iuv probe --base-url "$BASE_URL" --model "$MODEL" --api-key "$API_KEY" \
 | OpenAI Responses (`responses`) | 流式输出、工具调用、JSON Schema、`store`、`metadata` |
 | Anthropic Messages (`messages`) | 流式输出、工具调用、`stop_sequences`、`thinking` |
 
-`iuv list` 按协议分组，显示每个检查项的完整描述和可传给 `--include` 的检查 ID。终端较窄时，描述会从 ID 下方的缩进行开始。
+`iuv list` 按协议分组，显示每个检查项的完整描述和可传给 `--include` 的完整检查 ID（例如 `responses.stream`）。SDK 已单独指定协议，只需协议内的检查名 `iuv.Stream`。终端较窄时，描述会从 ID 下方的缩进行开始。
 
-用 `iuv probe --help` 查看探测选项。默认使用基础模式。`--deep` 可能发送更多请求；深度检查 Responses 的 `store` 和 `metadata` 时，可能创建资源并在结束后尝试删除。
+用 `iuv probe --help` 查看探测选项。默认使用基础模式。基线发送最小的非流式请求，推理设置使用服务端默认值。深度统计检查（协议支持的 `temperature`、`top_p` 和 `seed`）只在自己的预检和采样请求中显式要求关闭推理。如果服务端在预检中拒绝该请求模板，只有这项实验会标为 `inconclusive`。
+
+`--deep` 可能发送更多请求；深度检查 Responses 的 `store` 和 `metadata` 时，可能创建资源并在结束后尝试删除。
 
 ## Go 库
 
 导入 `github.com/zhaoblake/iuv`，即可在 Go 代码中运行同样的检查：
 
 ```go
-func checkStream(ctx context.Context, cfg iuv.Config) (iuv.Result, error) {
-	client, err := iuv.New(cfg)
-	if err != nil {
-		return iuv.Result{}, err
-	}
-	id := iuv.CheckChatCompletionsStream
-	report, err := client.ValidateChecks(ctx, []iuv.CheckID{id})
-	if err != nil {
-		return iuv.Result{}, err
-	}
-	result, _ := report.Find(id)
-	return result, nil
+client, err := iuv.NewClient(iuv.Config{BaseURL: baseURL, APIKey: apiKey})
+if err != nil { return err }
+report, err := client.Probe(ctx, iuv.ProbeRequest{
+	Model: model, Protocol: iuv.Responses, Checks: []iuv.Check{iuv.Stream, iuv.Tools},
+})
+if err != nil { return err } // 取消时可能返回部分报告，不能用于开通路由。
+if !report.AllSupported() {
+	for _, r := range report.Unverified() { log.Printf("%s: %s (%s)", r.Check, r.Status, r.Reason) }
 }
 ```
+
+同一个 client 可探测不同模型。`Config.AttemptTimeout` 限制单次 HTTP 尝试，整次探测的超时用 context 设置。`Checks` 为 `nil` 或显式传入 `[]iuv.Check{iuv.Baseline}` 时只测基线；显式传入非 `nil` 的空切片会报错。全量探测请传 `iuv.AllChecks(protocol)`；只查看所有协议的检查项描述而不发请求，用 `iuv.Catalog()`。默认串行，`Concurrency` 可指定并发数；`Deep: true` 启用所选项的额外实验，`Observer` 接收进度事件。用 `report.Find(iuv.Stream)` 可查看单项结果。`report.HTTPAttempts` 统计实际开始的 HTTP 尝试，包含重试和清理。
