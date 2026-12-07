@@ -143,6 +143,9 @@ func TestTargetFailureAttributionAndRedaction(t *testing.T) {
 			calls := 0
 			c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
 				calls++
+				if r.URL.Path != "/private-route/chat/completions" || readPayload(t, r)["model"] != "model-private-key" {
+					t.Error("redaction must not change the wire request")
+				}
 				if calls == 1 {
 					w.Header().Set("Content-Type", "application/json")
 					io.WriteString(w, strings.Replace(chatHello, "hello", "private-generated-text", 1))
@@ -151,6 +154,8 @@ func TestTargetFailureAttributionAndRedaction(t *testing.T) {
 				w.WriteHeader(tc.code)
 				json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": tc.errorCode, "param": "private-key.private-route.private-bearer", "message": "private-message"}})
 			}, func(c *Config) {
+				c.BaseURL = "https://fixture.invalid/private-route"
+				c.Model = "model-private-key"
 				c.APIKey = "private-key"
 				c.Headers = http.Header{"X-Route": {"private-route"}, "Authorization": {"Bearer private-bearer"}}
 			})
@@ -158,6 +163,9 @@ func TestTargetFailureAttributionAndRedaction(t *testing.T) {
 			r, err := c.ValidateChecks(t.Context(), []CheckID{CheckChatCompletionsSeed}, WithObserver(func(e Event) { events = append(events, e) }))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if r.Model != "model-[REDACTED]" || r.BaseURL != "https://fixture.invalid/[REDACTED]" || events[0].Model != r.Model || events[0].BaseURL != r.BaseURL {
+				t.Fatal("report and start event must share the redacted probe context")
 			}
 			result, ok := r.Find(CheckChatCompletionsSeed)
 			if !ok || calls != 2 || result.Status != tc.status || len(result.Evidence) != 1 || result.Evidence[0].ErrorCode != tc.errorCode {

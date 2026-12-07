@@ -29,14 +29,14 @@ func (c *Client) validate(ctx context.Context, checks []check, opts ...RunOption
 		wg.Wait()
 	}()
 	start := time.Now()
-	r := &Report{SchemaVersion: "1", BaseURL: c.cfg.BaseURL, Model: c.cfg.Model, StartedAt: start.UTC(), Summary: map[Status]int{}}
+	r := &Report{SchemaVersion: "1", BaseURL: c.redact(c.cfg.BaseURL), Model: c.redact(c.cfg.Model), StartedAt: start.UTC(), Summary: map[Status]int{}}
 	r.Results = make([]Result, len(checks))
 	notify := func(e Event) {
 		if observe != nil {
 			observe(e)
 		}
 	}
-	notify(Event{Kind: RunStarted, Time: start, BaseURL: c.redact(c.cfg.BaseURL), Model: c.redact(c.cfg.Model), Total: len(checks)})
+	notify(Event{Kind: RunStarted, Time: start, BaseURL: r.BaseURL, Model: r.Model, Total: len(checks)})
 
 	// The coordinator owns scheduling, results, and observer delivery. Request
 	// events rendezvous here before their worker can finish, preserving order.

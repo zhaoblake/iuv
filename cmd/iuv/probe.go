@@ -108,11 +108,6 @@ func probe(args []string, stdout, stderr io.Writer) int {
 		report, runErr = runWithProgress(ctx, validate, display, protocol)
 	}
 	if report != nil {
-		if *format == "text" {
-			view := *report
-			view.Model, view.BaseURL = redact(report.Model), redact(report.BaseURL)
-			report = &view
-		}
 		write := func(w io.Writer) error { return renderReport(w, *format, report, protocol, runErr) }
 		if *output == "" {
 			err = write(stdout)
