@@ -1,19 +1,19 @@
 class Iuv < Formula
   desc "Check LLM API compatibility"
   homepage "https://github.com/zhaoblake/iuv"
-  version "0.1.0"
+  version "0.3.0"
   license "MIT"
 
   depends_on :macos
 
   on_arm do
-    url "https://github.com/zhaoblake/iuv/releases/download/v0.1.0/iuv_v0.1.0_darwin_arm64.tar.gz"
-    sha256 "bc755d72640bd20acbf498d63a215bd220cbde8d2ba2eda2a6c72392b20f4e93"
+    url "https://github.com/zhaoblake/iuv/releases/download/v0.3.0/iuv_v0.3.0_darwin_arm64.tar.gz"
+    sha256 "af0e8ef2eed3de98fa90edbe6bed16238211da2b756104aa9c8243922ff170ce"
   end
 
   on_intel do
-    url "https://github.com/zhaoblake/iuv/releases/download/v0.1.0/iuv_v0.1.0_darwin_amd64.tar.gz"
-    sha256 "6da73c7a9bd000fcf79f1d1675a7807f4f82bf5b9273b9ec0a83deb675eedb8c"
+    url "https://github.com/zhaoblake/iuv/releases/download/v0.3.0/iuv_v0.3.0_darwin_amd64.tar.gz"
+    sha256 "5e9ba4b1a121530ccaec4ffea081720c99c184086814800dc3cc54e90a2c023e"
   end
 
   def install
