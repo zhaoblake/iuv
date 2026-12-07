@@ -61,16 +61,23 @@ func TestCatalogUsesTerminalForeground(t *testing.T) {
 }
 
 func TestCatalogAdaptsToWidth(t *testing.T) {
-	const descriptionStart = "Validate a non-streaming request"
+	catalog := iuv.Checks()
+	matchesDescriptionStart := func(line string) bool {
+		text := strings.TrimSpace(line)
+		return text != "" && strings.HasPrefix(catalog[0].Description, text)
+	}
 	for _, width := range []int{80, 100} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			lines := (textView{width: width}).catalog(iuv.Checks())
+			lines := (textView{width: width}).catalog(catalog)
+			if len(lines) < 3 {
+				t.Fatalf("expected a protocol heading and checks, got %q", lines)
+			}
 			id := "  " + string(iuv.CheckChatCompletionsBaseline)
 			if width == 80 {
-				if lines[1] != id || !strings.HasPrefix(lines[2], "    "+descriptionStart) {
+				if lines[1] != id || !strings.HasPrefix(lines[2], "    ") || !matchesDescriptionStart(lines[2]) {
 					t.Errorf("want stacked ID and indented description, got %q", lines[:3])
 				}
-			} else if remainder, ok := strings.CutPrefix(lines[1], id); !ok || !strings.HasPrefix(remainder, "   ") || !strings.HasPrefix(strings.TrimSpace(remainder), descriptionStart) {
+			} else if remainder, ok := strings.CutPrefix(lines[1], id); !ok || !strings.HasPrefix(remainder, "   ") || !matchesDescriptionStart(remainder) {
 				t.Errorf("want ID and description directly beneath the protocol, got %q", lines[:2])
 			}
 			for _, line := range lines {

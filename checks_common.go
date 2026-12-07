@@ -10,7 +10,7 @@ func baselineCheck(id CheckID, p Protocol) check {
 			ID:          id,
 			Protocol:    p,
 			Parameter:   "baseline",
-			Description: "Validate a non-streaming request with thinking disabled and protocol response structure",
+			Description: "Validate a minimal non-streaming request and the protocol response structure",
 		},
 		baseline: true,
 		build:    func(model string) request { return baselineRequest(p, model) },
@@ -20,7 +20,7 @@ func baselineCheck(id CheckID, p Protocol) check {
 
 func evaluateBaseline(o observation, _ *observation) verdict {
 	if o.Valid {
-		return conclude(Supported, "The request with thinking disabled returned a valid protocol response")
+		return conclude(Supported, "The minimal non-streaming request returned a valid protocol response")
 	}
 	return conclude(Inconclusive, "No valid protocol response was received")
 }
@@ -77,14 +77,6 @@ func cloneCheckValue(value any) any {
 	default:
 		return value
 	}
-}
-
-func setCheckPrompt(r *request, p Protocol, prompt string) {
-	if p == Responses {
-		r.Payload["input"] = prompt
-		return
-	}
-	r.Payload["messages"] = []any{map[string]any{"role": "user", "content": prompt}}
 }
 
 func checkSchema() map[string]any {

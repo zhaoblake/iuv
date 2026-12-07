@@ -19,26 +19,22 @@ func endpointPath(p Protocol) string {
 	}
 }
 
+// baselineRequest builds the common generation template without optional parameters.
 func baselineRequest(p Protocol, model string) request {
-	payload := map[string]any{"model": model}
-	const prompt = "Reply with the single word hello."
+	r := request{Payload: map[string]any{"model": model}}
+	setCheckPrompt(&r, p, "Reply with the single word hello.")
+	if p == Messages {
+		r.Payload["max_tokens"] = 128
+	}
+	return r
+}
+
+func setCheckPrompt(r *request, p Protocol, prompt string) {
 	if p == Responses {
-		payload["input"] = prompt
-	} else {
-		payload["messages"] = []any{map[string]any{"role": "user", "content": prompt}}
+		r.Payload["input"] = prompt
+		return
 	}
-	// Every generation starts with thinking explicitly disabled. Dedicated
-	// thinking checks override their protocol's field in their own builder.
-	switch p {
-	case ChatCompletions:
-		payload["reasoning_effort"] = "none"
-	case Responses:
-		payload["reasoning"] = map[string]any{"effort": "none"}
-	case Messages:
-		payload["max_tokens"] = 128
-		payload["thinking"] = map[string]any{"type": "disabled"}
-	}
-	return request{Payload: payload}
+	r.Payload["messages"] = []any{map[string]any{"role": "user", "content": prompt}}
 }
 
 // parseResponse intentionally preserves no raw provider error messages: they may

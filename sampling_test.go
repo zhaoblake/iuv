@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -16,13 +17,27 @@ func TestDeepSamplingExperiments(t *testing.T) {
 	for _, tc := range []struct {
 		id                   CheckID
 		param, budget, reply string
+		reasoningField       string
+		reasoningOff         any
 		values               []float64
 		repeats              int
 		want                 Status
 	}{
-		{CheckMessagesTemperature, "temperature", "max_tokens", messagesHello, []float64{1, 0.1}, 30, Inconclusive},
-		{CheckResponsesTopP, "top_p", "max_output_tokens", responsesHello, []float64{1, 0.1}, 30, Supported},
-		{CheckChatCompletionsSeed, "seed", "max_completion_tokens", chatHello, []float64{11, 23, 37, 41, 53, 67, 79, 97}, 5, Supported},
+		{
+			id: CheckMessagesTemperature, param: "temperature", budget: "max_tokens", reply: messagesHello,
+			reasoningField: "thinking", reasoningOff: map[string]any{"type": "disabled"},
+			values: []float64{1, 0.1}, repeats: 30, want: Inconclusive,
+		},
+		{
+			id: CheckResponsesTopP, param: "top_p", budget: "max_output_tokens", reply: responsesHello,
+			reasoningField: "reasoning", reasoningOff: map[string]any{"effort": "none"},
+			values: []float64{1, 0.1}, repeats: 30, want: Supported,
+		},
+		{
+			id: CheckChatCompletionsSeed, param: "seed", budget: "max_completion_tokens", reply: chatHello,
+			reasoningField: "reasoning_effort", reasoningOff: "none",
+			values: []float64{11, 23, 37, 41, 53, 67, 79, 97}, repeats: 5, want: Supported,
+		},
 	} {
 		t.Run(string(tc.id), func(t *testing.T) {
 			counts := map[string]map[float64]int{}
@@ -32,8 +47,14 @@ func TestDeepSamplingExperiments(t *testing.T) {
 				calls++
 				p := readPayload(t, r)
 				if calls == 1 {
+					if _, ok := p[tc.reasoningField]; ok {
+						t.Errorf("baseline unexpectedly includes %s", tc.reasoningField)
+					}
 					serveHello(w, r)
 					return
+				}
+				if !reflect.DeepEqual(p[tc.reasoningField], tc.reasoningOff) {
+					t.Errorf("%s = %v, want %v in every experiment request", tc.reasoningField, p[tc.reasoningField], tc.reasoningOff)
 				}
 				if p[tc.budget] != float64(256) {
 					t.Errorf("%s = %v", tc.budget, p[tc.budget])
@@ -183,6 +204,34 @@ func TestDeepSamplingStopsEarly(t *testing.T) {
 				t.Fatalf("stopped after %d requests: %s (%s), %v", calls, result.Status, result.Reason, err)
 			}
 		})
+	}
+}
+
+func TestSamplingPreflightRejectionDoesNotSkipOtherChecks(t *testing.T) {
+	rejected := 0
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+		p := readPayload(t, r)
+		if p["reasoning_effort"] == "none" {
+			rejected++
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"code":"unsupported_parameter","param":"reasoning_effort"}}`)
+			return
+		}
+		serveHello(w, r)
+	})
+	r, err := c.ValidateChecks(t.Context(), []CheckID{CheckChatCompletionsTemperature, CheckChatCompletionsPresencePenalty}, WithDepth(Deep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline, _ := r.Find(CheckChatCompletionsBaseline)
+	statistical, _ := r.Find(CheckChatCompletionsTemperature)
+	penalty, _ := r.Find(CheckChatCompletionsPresencePenalty)
+	if r.RequestCount != 3 || rejected != 1 || baseline.Status != Supported || statistical.Status != Inconclusive || penalty.Status != Accepted {
+		t.Fatalf("expected only the sampling preflight to fail: %d rejected, report %+v", rejected, r)
+	}
+	v := statistical.Verification
+	if v == nil || v.ValidSamples != 0 || v.Statistics != nil {
+		t.Fatalf("preflight rejection must not produce samples or statistics: %+v", v)
 	}
 }
 

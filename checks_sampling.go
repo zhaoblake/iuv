@@ -25,13 +25,18 @@ func samplingCheck(id CheckID, p Protocol, parameter string, basicValue float64)
 func samplingRequest(p Protocol, model, prompt string) request {
 	r := baselineRequest(p, model)
 	setCheckPrompt(&r, p, prompt)
+	// Request reasoning off for both preflight and every sample. If this
+	// template is rejected, only the sampling experiment is inconclusive.
 	switch p {
 	case ChatCompletions:
 		r.Payload["max_completion_tokens"] = 256
+		r.Payload["reasoning_effort"] = "none"
 	case Responses:
 		r.Payload["max_output_tokens"] = 256
+		r.Payload["reasoning"] = map[string]any{"effort": "none"}
 	case Messages:
 		r.Payload["max_tokens"] = 256
+		r.Payload["thinking"] = map[string]any{"type": "disabled"}
 	}
 	return r
 }
@@ -63,7 +68,7 @@ func (s *checkSession) samplingPreflight(base func(int) request, backend *backen
 	for i := range samplingPrompts {
 		r := s.request(PreflightPhase, base(i))
 		if _, ok := sampleLetter(r.observation); !ok {
-			v := conclude(Inconclusive, "The common sampling template failed or did not return one complete A-H answer; parameter effects cannot be attributed")
+			v := conclude(Inconclusive, "Sampling preflight (with reasoning requested off) failed or did not return one complete A-H answer; parameter effects cannot be attributed")
 			if r.Error != "" {
 				v.Reason += ": " + r.Error
 			}
@@ -177,5 +182,5 @@ func (s *checkSession) evaluateStatistics(rows [][]byte, rates rateFunction, met
 	if len(unmet) > 0 {
 		reason += "; unmet criteria: " + strings.Join(unmet, ", ")
 	}
-	return conclude(status, reason+"; thinking was requested off; omitted sampling parameters use server defaults")
+	return conclude(status, reason+"; reasoning was requested off; omitted sampling parameters use server defaults")
 }

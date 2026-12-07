@@ -59,27 +59,30 @@ func TestNewRejectsInvalidConfig(t *testing.T) {
 	}
 }
 
-func TestProtocolRequestDefaults(t *testing.T) {
+func TestBaselineRequestDefaults(t *testing.T) {
+	const prompt = "Reply with the single word hello."
+	messages := []any{map[string]any{"role": "user", "content": prompt}}
 	for _, tc := range []struct {
-		id          CheckID
-		path, field string
-		want        any
+		id       CheckID
+		protocol Protocol
+		path     string
+		payload  map[string]any
 	}{
-		{CheckChatCompletionsBaseline, "/v1/chat/completions", "reasoning_effort", "none"},
-		{CheckResponsesBaseline, "/v1/responses", "reasoning", map[string]any{"effort": "none"}},
-		{CheckMessagesBaseline, "/v1/messages", "thinking", map[string]any{"type": "disabled"}},
+		{CheckChatCompletionsBaseline, ChatCompletions, "/v1/chat/completions", map[string]any{"model": "fixture-model", "messages": messages}},
+		{CheckResponsesBaseline, Responses, "/v1/responses", map[string]any{"model": "fixture-model", "input": prompt}},
+		{CheckMessagesBaseline, Messages, "/v1/messages", map[string]any{"model": "fixture-model", "messages": messages, "max_tokens": float64(128)}},
 	} {
-		t.Run(string(tc.id), func(t *testing.T) {
+		t.Run(string(tc.protocol), func(t *testing.T) {
 			headers := http.Header{"X-Route": {"original"}}
 			c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
 				p := readPayload(t, r)
-				if r.Method != "POST" || r.URL.Path != tc.path || p["model"] != "fixture-model" || !reflect.DeepEqual(p[tc.field], tc.want) {
+				if r.Method != http.MethodPost || r.URL.Path != tc.path || !reflect.DeepEqual(p, tc.payload) {
 					t.Errorf("unexpected %s %s: %v", r.Method, r.URL.Path, p)
 				}
 				if r.Header.Get("Content-Type") != "application/json" || r.Header.Get("X-Route") != "original" {
 					t.Errorf("unexpected headers %v", r.Header)
 				}
-				if tc.id == CheckMessagesBaseline {
+				if tc.protocol == Messages {
 					if r.Header.Get("x-api-key") != "dummy" || r.Header.Get("anthropic-version") != "2023-06-01" || r.Header.Get("Authorization") != "" {
 						t.Error("incorrect Messages authentication")
 					}
@@ -94,6 +97,34 @@ func TestProtocolRequestDefaults(t *testing.T) {
 				t.Fatalf("report %+v, err %v", r, err)
 			}
 		})
+	}
+}
+
+func TestStreamDoesNotRequireReasoningOff(t *testing.T) {
+	var streams []bool
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+		p := readPayload(t, r)
+		if _, ok := p["reasoning_effort"]; ok {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"code":"unsupported_parameter","param":"reasoning_effort"}}`)
+			return
+		}
+		stream, _ := p["stream"].(bool)
+		streams = append(streams, stream)
+		if !stream {
+			serveHello(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, dataFrame(`{"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]}`)+dataFrame("[DONE]"))
+	})
+	r, err := c.ValidateChecks(t.Context(), []CheckID{CheckChatCompletionsStream})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, ok := r.Find(CheckChatCompletionsStream)
+	if !ok || stream.Status != Supported || r.RequestCount != 2 || !reflect.DeepEqual(streams, []bool{false, true}) {
+		t.Fatalf("stream requests %v, report %+v", streams, r)
 	}
 }
 
