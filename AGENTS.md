@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Commit granularity
+
+Keep commits small and focused. Split larger changes into logical commits by feature, module, or purpose so each commit is easy to review on its own. Keep closely related changes together, such as an implementation and its tests, and avoid bundling unrelated changes in the same commit.
+
 ## Commit messages
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for new commits: `type(scope): summary` or `type: summary`. Do not rewrite existing history just to update commit messages.
