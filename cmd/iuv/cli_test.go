@@ -49,6 +49,8 @@ func TestInvalidProbeHasNoSideEffects(t *testing.T) {
 		{"duplicate protocols", []string{"--protocol=responses,responses"}, "--protocol accepts exactly one protocol"},
 		{"repeated protocol flag", []string{"--protocol=responses", "--protocol=messages"}, "--protocol accepts exactly one protocol"},
 		{"unknown protocol", []string{"--protocol=unknown"}, "unknown protocol"},
+		{"explicit empty include", []string{"--protocol=responses", "--include="}, "include must not contain empty check IDs"},
+		{"explicit blank include", []string{"--protocol=responses", "--include", " "}, "include must not contain empty check IDs"},
 		{"empty include item", []string{"--protocol=responses", "--include", "responses.store,"}, "include must not contain empty check IDs"},
 		{"unknown check", []string{"--protocol=responses", "--include", "responses.missing"}, `unknown check "responses.missing"`},
 		{"wrong protocol", []string{"--protocol=messages", "--include", "responses.store"}, "belongs to an unselected protocol"},

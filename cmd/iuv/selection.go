@@ -14,13 +14,13 @@ func qualified(protocol iuv.Protocol, check iuv.Check) string {
 	return string(protocol) + "." + string(check)
 }
 
-func selectChecks(protocol iuv.Protocol, include string) ([]iuv.Check, error) {
+func selectChecks(protocol iuv.Protocol, include *string) ([]iuv.Check, error) {
 	available := iuv.AllChecks(protocol)
-	if include == "" {
+	if include == nil {
 		return available, nil
 	}
 	var checks []iuv.Check
-	for value := range strings.SplitSeq(include, ",") {
+	for value := range strings.SplitSeq(*include, ",") {
 		id := strings.TrimSpace(value)
 		if id == "" {
 			return nil, errors.New("include must not contain empty check IDs")

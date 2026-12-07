@@ -32,12 +32,16 @@ func probe(args []string, stdout, stderr io.Writer) int {
 		}
 		return protocolErr
 	})
-	include := f.String("include", "", "Comma-separated fully qualified check `IDS`, e.g. responses.stream. The baseline is added automatically.")
+	var include *string
+	f.Func("include", "Comma-separated fully qualified check `IDS`, e.g. responses.stream. The baseline is added automatically.", func(value string) error {
+		include = &value
+		return nil
+	})
 	deep := f.Bool("deep", false, "Enable sampling, parallel tool controls, and persistence checks.")
 	format := f.String("format", "text", "Report `FORMAT`: text, json, or markdown.")
 	output := f.String("output", "", "Write a private `FILE` (0600). Default: stdout.")
 	timeout := f.Duration("timeout", 60*time.Second, "Timeout `DURATION` per HTTP attempt.")
-	concurrency := f.Int("concurrency", 2, "Up to `N` concurrent checks, including baselines (1–128).")
+	concurrency := f.Int("concurrency", 1, "Up to `N` concurrent checks, including baselines (1–128).")
 	retries := f.Int("retries", 1, "Up to `N` retries for HTTP 429 or 5xx (0–10).")
 	interval := f.Duration("interval", 0, "Minimum `DURATION` between HTTP attempt starts, e.g. 500ms.")
 	redact := func(value string) string {
@@ -76,7 +80,7 @@ func probe(args []string, stdout, stderr io.Writer) int {
 	if *timeout <= 0 || *concurrency <= 0 || *concurrency > 128 || *retries < 0 || *interval < 0 {
 		return badConfig("timeout must be positive, concurrency must be 1..128, and retries and interval must not be negative")
 	}
-	checks, err := selectChecks(protocol, *include)
+	checks, err := selectChecks(protocol, include)
 	if err != nil {
 		return badConfig(err.Error())
 	}
