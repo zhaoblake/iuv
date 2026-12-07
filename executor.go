@@ -7,21 +7,16 @@ import (
 	"time"
 )
 
-// validate owns all scheduling state for one invocation. Callers provide a
-// complete selection, including the baseline for each selected protocol.
-func (c *Client) validate(ctx context.Context, checks []check, opts ...RunOption) (*Report, error) {
-	options, err := resolveOptions(opts)
-	if err != nil {
-		return nil, err
-	}
+// execute runs the prerequisite baseline before dispatching the selected checks.
+func (c *Client) execute(ctx context.Context, req ProbeRequest, plan probePlan) (*Report, error) {
 	statisticalChecks := 0
-	for _, p := range checks {
+	for _, p := range plan.checks {
 		if p.statistical {
 			statisticalChecks++
 		}
 	}
-	run := &runState{options: options, alpha: 0.05 / float64(max(1, statisticalChecks))}
-	observe := options.observe
+	run := &runState{model: req.Model, protocol: req.Protocol, deep: req.Deep, alpha: 0.05 / float64(max(1, statisticalChecks))}
+	observe := req.Observer
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() {
@@ -29,23 +24,24 @@ func (c *Client) validate(ctx context.Context, checks []check, opts ...RunOption
 		wg.Wait()
 	}()
 	start := time.Now()
-	r := &Report{SchemaVersion: "1", BaseURL: c.redact(c.cfg.BaseURL), Model: c.redact(c.cfg.Model), StartedAt: start.UTC(), Summary: map[Status]int{}}
-	r.Results = make([]Result, len(checks))
+	r := &Report{SchemaVersion: "2", BaseURL: c.redact(c.cfg.BaseURL), Model: c.redact(req.Model), Protocol: req.Protocol, StartedAt: start.UTC(), Summary: map[Status]int{}}
+	r.Results = make([]Result, 1+len(plan.checks))
 	notify := func(e Event) {
 		if observe != nil {
+			e.Protocol = req.Protocol
 			observe(e)
 		}
 	}
-	notify(Event{Kind: RunStarted, Time: start, BaseURL: r.BaseURL, Model: r.Model, Total: len(checks)})
+	notify(Event{Kind: ProbeStarted, Time: start, BaseURL: r.BaseURL, Model: r.Model, Total: len(r.Results)})
 
 	// The coordinator owns scheduling, results, and observer delivery. Request
 	// events rendezvous here before their worker can finish, preserving order.
 	requests := make(chan Event)
-	finished := make(chan checkCompletion, options.concurrency)
+	finished := make(chan checkCompletion, req.Concurrency)
 	var attempts atomic.Int64
 	emit := func(e Event) {
 		// Count cleanup and retries even if cancellation suppresses observer delivery.
-		if e.Kind == RequestStarted {
+		if e.Kind == AttemptStarted {
 			attempts.Add(1)
 		}
 		if observe == nil {
@@ -56,104 +52,78 @@ func (c *Client) validate(ctx context.Context, checks []check, opts ...RunOption
 		case <-ctx.Done():
 		}
 	}
-	resolved := 0
-	record := func(i int, result Result) {
-		resolved++
-		r.Results[i] = result
+	record := func(result Result, requested bool) Result {
+		result.Requested = requested
 		r.Summary[result.Status]++
-		e := Event{Kind: CheckFinished, Time: time.Now(), CheckID: result.ID, Status: result.Status, Reason: result.Reason, Duration: time.Duration(result.DurationMS) * time.Millisecond}
+		e := Event{Kind: CheckFinished, Time: time.Now(), Check: result.Check, Status: result.Status, Reason: result.Reason, Duration: time.Duration(result.DurationMS) * time.Millisecond}
 		if v := result.Verification; v != nil {
-			e.VerificationMethod, e.SamplesCompleted, e.SamplesTotal = v.Method, v.ValidSamples, v.PlannedSamples
+			e.VerificationMethod, e.ValidSamples, e.PlannedSamples = v.Method, v.ValidSamples, v.PlannedSamples
 			if v.Cleanup != nil {
 				e.CleanupStatus = v.Cleanup.Status
 			}
 		}
 		notify(e)
+		return result
 	}
-	skip := func(i int, reason string, evidence []Evidence) {
-		p := checks[i]
-		record(i, Result{ID: p.ID, Protocol: p.Protocol, Parameter: p.Parameter, Status: Skipped, Reason: reason, Evidence: evidence})
-	}
-	ready := make([]int, 0, len(checks))
-	dependents := map[Protocol][]int{}
-	for i, p := range checks {
-		if p.baseline {
-			ready = append(ready, i)
-		} else {
-			dependents[p.Protocol] = append(dependents[p.Protocol], i)
+	skip := func(checks []check, results []Result, requested bool, reason string) {
+		for i, p := range checks {
+			results[i] = record(Result{Check: p.name, Status: Skipped, Reason: reason}, requested)
 		}
 	}
-	started := make([]bool, len(checks))
-	running := 0
-	canceled := false
-	cancelSignal := ctx.Done()
-	for resolved < len(checks) {
-		if ctx.Err() != nil && !canceled {
-			canceled = true
-			cancelSignal = nil
-			ready = nil
-			clear(dependents)
-			for i := range checks {
-				if !started[i] && r.Results[i].Status == "" {
-					skip(i, "The run was canceled; no request was sent", nil)
-				}
+	runBatch := func(checks []check, results []Result, requested bool) {
+		next, running := 0, 0
+		cancelSignal := ctx.Done()
+		for next < len(checks) || running > 0 {
+			for next < len(checks) && running < req.Concurrency && ctx.Err() == nil {
+				i, p := next, checks[next]
+				next++
+				running++
+				at := time.Now()
+				notify(Event{Kind: CheckStarted, Time: at, Check: p.name})
+				wg.Go(func() {
+					result := c.runCheck(ctx, p, emit, run)
+					result.DurationMS = time.Since(at).Milliseconds()
+					// Every active worker can finish even during observer panic.
+					finished <- checkCompletion{i, result}
+				})
 			}
-		}
-		for len(ready) > 0 && running < options.concurrency && ctx.Err() == nil {
-			i := ready[0]
-			ready = ready[1:]
-			started[i] = true
-			running++
-			at := time.Now()
-			notify(Event{Kind: CheckStarted, Time: at, CheckID: checks[i].ID})
-			wg.Add(1)
-			go func(i int, at time.Time) {
-				defer wg.Done()
-				result := c.runCheck(ctx, checks[i], emit, run)
-				result.DurationMS = time.Since(at).Milliseconds()
-				// Every active worker can finish even during observer panic.
-				finished <- checkCompletion{i, result}
-			}(i, at)
-		}
-		if running == 0 {
-			continue
-		}
-		select {
-		case e := <-requests:
-			notify(e)
-		case done := <-finished:
-			running--
-			record(done.index, done.result)
-			p := checks[done.index]
-			if !p.baseline {
-				continue
+			if cancelSignal != nil && ctx.Err() != nil {
+				skip(checks[next:], results[next:], requested, canceledCheckReason)
+				next = len(checks)
+				cancelSignal = nil
 			}
-			pending := dependents[p.Protocol]
-			delete(dependents, p.Protocol)
-			if ctx.Err() != nil {
-				continue
+			if running == 0 {
+				break
 			}
-			if done.result.Status == Supported {
-				// Run ready parameters before starting more potentially slow baselines.
-				ready = append(pending, ready...)
-			} else {
-				for _, j := range pending {
-					evidence := append([]Evidence(nil), done.result.Evidence...)
-					for k := range evidence {
-						evidence[k].Role = "baseline"
-					}
-					skip(j, "The protocol baseline did not pass ("+string(done.result.Status)+"): "+done.result.Reason, evidence)
-				}
+			select {
+			case e := <-requests:
+				notify(e)
+			case done := <-finished:
+				running--
+				results[done.index] = record(done.result, requested)
+			case <-cancelSignal:
+				// Resolve checks that never started on the next iteration.
 			}
-		case <-cancelSignal:
-			// Resolve checks that never started on the next iteration.
 		}
 	}
+
+	baseline, remaining := r.Results[:1], r.Results[1:]
+	runBatch([]check{plan.baseline}, baseline, plan.baselineRequested)
+	switch {
+	case ctx.Err() != nil:
+		skip(plan.checks, remaining, true, canceledCheckReason)
+	case baseline[0].Status != Supported:
+		skip(plan.checks, remaining, true, "The protocol baseline did not pass ("+string(baseline[0].Status)+"); see the baseline result")
+	default:
+		runBatch(plan.checks, remaining, true)
+	}
+
 	duration := time.Since(start)
 	r.DurationMS = duration.Milliseconds()
-	r.RequestCount = int(attempts.Load())
-	err = ctx.Err()
-	notify(Event{Kind: RunFinished, Time: time.Now(), Duration: duration, RequestCount: r.RequestCount, Err: err})
+	r.HTTPAttempts = int(attempts.Load())
+	err := ctx.Err()
+	r.Complete = err == nil
+	notify(Event{Kind: ProbeFinished, Time: time.Now(), Duration: duration, HTTPAttempts: r.HTTPAttempts, Err: err})
 	return r, err
 }
 

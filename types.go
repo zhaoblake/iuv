@@ -27,30 +27,30 @@ const (
 	Skipped      Status = "skipped"
 )
 
-// Config describes one endpoint/model and its transport settings.
-// New copies configuration; check selection and concurrency belong to each call.
+// Config describes the endpoint and transport shared by a client's probes.
 type Config struct {
 	BaseURL string
 	APIKey  string
-	Model   string
 	// Headers supports gateway routing and alternative authentication.
 	// The protocol-managed anthropic-version header cannot be set here.
 	Headers    http.Header
 	HTTPClient *http.Client
-	Timeout    time.Duration
+	// AttemptTimeout limits one HTTP attempt. Zero uses 30 seconds.
+	AttemptTimeout time.Duration
 	// MaxRetries applies only to 429 and 5xx, never to parameter rejection.
 	MaxRetries int
 	RetryDelay time.Duration
 	// MaxResponseBytes bounds both JSON and SSE bodies.
 	MaxResponseBytes int64
-	// MinInterval limits request starts globally, including retries.
+	// MinInterval limits HTTP attempt starts across all probes on this client, including retries.
 	MinInterval time.Duration
 }
 
+// Result describes a check within its report's protocol.
 type Result struct {
-	ID           CheckID       `json:"id"`
-	Protocol     Protocol      `json:"protocol"`
-	Parameter    string        `json:"parameter"`
+	Check Check `json:"check"`
+	// Requested is false only for an automatically added baseline.
+	Requested    bool          `json:"requested"`
 	Status       Status        `json:"status"`
 	Reason       string        `json:"reason"`
 	DurationMS   int64         `json:"duration_ms"`
@@ -59,12 +59,17 @@ type Result struct {
 }
 
 type Report struct {
-	SchemaVersion string         `json:"schema_version"`
-	BaseURL       string         `json:"base_url"`
-	Model         string         `json:"model"`
-	StartedAt     time.Time      `json:"started_at"`
-	DurationMS    int64          `json:"duration_ms"`
-	Results       []Result       `json:"results"`
-	Summary       map[Status]int `json:"summary"`
-	RequestCount  int            `json:"request_count"`
+	Protocol Protocol `json:"protocol"`
+	// Complete is false when a probe was canceled, even if it returned results.
+	Complete      bool      `json:"complete"`
+	SchemaVersion string    `json:"schema_version"`
+	BaseURL       string    `json:"base_url"`
+	Model         string    `json:"model"`
+	StartedAt     time.Time `json:"started_at"`
+	DurationMS    int64     `json:"duration_ms"`
+	Results       []Result  `json:"results"`
+	// Summary counts all results, including the baseline and skipped checks.
+	Summary map[Status]int `json:"summary"`
+	// HTTPAttempts counts HTTP attempts started, including retries and cleanup.
+	HTTPAttempts int `json:"http_attempts"`
 }

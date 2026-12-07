@@ -17,7 +17,7 @@ func (v textView) catalog(checks []iuv.CheckInfo) []string {
 			protocols = append(protocols, check.Protocol)
 		}
 		groups[check.Protocol] = append(groups[check.Protocol], check)
-		longestID = max(longestID, len(check.ID))
+		longestID = max(longestID, len(qualified(check.Protocol, check.Check)))
 	}
 
 	detailColumn := len(idIndent) + longestID + 3
@@ -35,7 +35,7 @@ func (v textView) catalog(checks []iuv.CheckInfo) []string {
 		heading := fmt.Sprintf("%s%s%d checks", protocolName(protocol), v.separator(), len(group))
 		lines = append(lines, v.prose(heading, styleHeading)...)
 		for _, check := range group {
-			id := idIndent + cleanCell(string(check.ID)) // Never split or truncate a copyable ID.
+			id := idIndent + cleanCell(qualified(check.Protocol, check.Check)) // Never split or truncate a copyable ID.
 			details := v.indent(check.Description, detailIndent, colorText)
 			if inline && len(details) > 0 {
 				lines = append(lines, id+detailIndent[len(id):]+details[0][detailColumn:])

@@ -6,7 +6,7 @@ const (
 	parallelToolPrompt = "Call the " + weatherTool + " tool for today's weather in Shanghai. Call the " + exchangeTool + " tool for the USD to CNY rate. These lookups are independent: request both in this turn, without a text answer."
 )
 
-func parallelToolCallsCheck(id CheckID, p Protocol) check {
+func parallelToolCallsCheck(p Protocol) check {
 	control := func(model string) request {
 		r := baselineRequest(p, model)
 		setCheckPrompt(&r, p, parallelToolPrompt)
@@ -20,12 +20,8 @@ func parallelToolCallsCheck(id CheckID, p Protocol) check {
 		return r
 	}
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   "parallel_tool_calls",
-			Description: "Request two independent lookups with parallel_tool_calls=false; deep mode compares against a control omitting the flag",
-		},
+		name:        ParallelToolCalls,
+		description: "Request two independent lookups with parallel_tool_calls=false; deep mode compares against a control omitting the flag",
 		build: func(model string) request {
 			r := control(model)
 			r.Payload["parallel_tool_calls"] = false
@@ -34,7 +30,7 @@ func parallelToolCallsCheck(id CheckID, p Protocol) check {
 		evaluate: evaluateParallelToolCalls,
 		deep: func(s *checkSession) verdict {
 			s.verification("controlled_comparison").PromptSetVersion = "parallel-tools-v1"
-			return s.runProbe(control)
+			return s.evaluateTarget(control)
 		},
 	}
 }

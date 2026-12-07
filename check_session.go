@@ -7,8 +7,10 @@ import (
 )
 
 type runState struct {
-	options runOptions
-	alpha   float64
+	model    string
+	protocol Protocol
+	deep     bool
+	alpha    float64
 }
 
 type checkSession struct {
@@ -21,8 +23,8 @@ type checkSession struct {
 }
 
 func (s *checkSession) do(ctx context.Context, phase RequestPhase, req request) requestResult {
-	r := s.client.request(ctx, s.check.Protocol, req, func(e Event) {
-		e.CheckID, e.Phase = s.check.ID, phase
+	r := s.client.request(ctx, s.run.protocol, req, func(e Event) {
+		e.Check, e.Phase = s.check.name, phase
 		s.emit(e)
 	})
 	e := s.client.evidence(r.observation, string(phase))
@@ -47,6 +49,6 @@ func (s *checkSession) verification(method string) *Verification {
 func (s *checkSession) sampleFinished() {
 	v := s.result.Verification
 	v.ValidSamples++
-	s.emit(Event{Kind: SampleFinished, Time: time.Now(), CheckID: s.check.ID,
-		SamplesCompleted: v.ValidSamples, SamplesTotal: v.PlannedSamples})
+	s.emit(Event{Kind: SampleFinished, Time: time.Now(), Check: s.check.name,
+		ValidSamples: v.ValidSamples, PlannedSamples: v.PlannedSamples})
 }

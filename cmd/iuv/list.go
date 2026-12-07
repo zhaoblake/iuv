@@ -34,7 +34,7 @@ func list(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	var checks []iuv.CheckInfo
-	for _, check := range iuv.Checks() {
+	for _, check := range iuv.Catalog() {
 		if selected == nil || selected[check.Protocol] {
 			checks = append(checks, check)
 		}

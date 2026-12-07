@@ -30,23 +30,24 @@ func assertOutput(t *testing.T, text, start string, parts ...string) {
 
 func TestReportLeadsWithAttentionAndKeepsAllResults(t *testing.T) {
 	r := &iuv.Report{
-		Model: "demo-model", BaseURL: "https://provider.example/v1", DurationMS: 1400, RequestCount: 8,
+		Protocol: iuv.Responses, Model: "demo-model", BaseURL: "https://provider.example/v1", DurationMS: 1400, HTTPAttempts: 8,
+		Summary: map[iuv.Status]int{iuv.Supported: 1, iuv.Ineffective: 1, iuv.Accepted: 1, iuv.Inconclusive: 1, iuv.Unsupported: 1, iuv.Skipped: 1},
 		Results: []iuv.Result{
-			{ID: iuv.CheckResponsesBaseline, Protocol: iuv.Responses, Status: iuv.Supported, Reason: "Valid baseline."},
-			{ID: iuv.CheckResponsesStream, Protocol: iuv.Responses, Status: iuv.Ineffective, Reason: "Requested streaming; received JSON."},
-			{ID: iuv.CheckResponsesTemperature, Protocol: iuv.Responses, Status: iuv.Accepted, Reason: "Effect not verified."},
-			{ID: iuv.CheckResponsesReasoningEffort, Protocol: iuv.Responses, Status: iuv.Inconclusive, Reason: "Evidence was insufficient."},
-			{ID: iuv.CheckResponsesStore, Protocol: iuv.Responses, Status: iuv.Unsupported, Reason: "Provider rejected store.",
+			{Check: iuv.Baseline, Status: iuv.Supported, Reason: "Valid baseline."},
+			{Check: iuv.Stream, Status: iuv.Ineffective, Reason: "Requested streaming; received JSON."},
+			{Check: iuv.Temperature, Status: iuv.Accepted, Reason: "Effect not verified."},
+			{Check: iuv.ReasoningEffort, Status: iuv.Inconclusive, Reason: "Evidence was insufficient."},
+			{Check: iuv.Store, Status: iuv.Unsupported, Reason: "Provider rejected store.",
 				Verification: &iuv.Verification{Method: "persistence", ValidSamples: 2, PlannedSamples: 3, Cleanup: &iuv.CleanupEvidence{Status: "incomplete"}}},
-			{ID: iuv.CheckResponsesMetadata, Protocol: iuv.Responses, Status: iuv.Skipped, Reason: "Check did not run."},
+			{Check: iuv.Metadata, Status: iuv.Skipped, Reason: "Check did not run."},
 		},
 	}
 	var out bytes.Buffer
-	if err := renderReport(&out, "text", r, iuv.Responses, nil); err != nil {
+	if err := renderReport(&out, "text", r, nil); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()
-	assertOutput(t, text, "https://provider.example/v1 | demo-model | responses\nCompleted | 6/6 resolved | 1.4s elapsed | 8 HTTP requests",
+	assertOutput(t, text, "https://provider.example/v1 | demo-model | responses\nCompleted | 6/6 resolved | 1.4s elapsed | 8 HTTP attempts",
 		"+ supported 1", "~ accepted 1", "- skipped 1", "ATTENTION",
 		"responses.store", "Provider rejected store.", "Verification: persistence | Samples: 2/3 valid | Cleanup: incomplete",
 		"responses.stream", "responses.reasoning.effort", "OTHER RESULTS", "responses.baseline", "responses.temperature", "responses.metadata")
@@ -64,18 +65,18 @@ func TestReportLeadsWithAttentionAndKeepsAllResults(t *testing.T) {
 	if strings.Contains(text, "\x1b") {
 		t.Fatal("redirected text used color")
 	}
-	narrow := strings.Join((textView{width: 25}).report(r, iuv.Responses, nil), "\n")
+	narrow := strings.Join((textView{width: 25}).report(r, nil), "\n")
 	for _, result := range r.Results {
 		for _, text := range []string{text, narrow} {
-			if n := strings.Count(text, string(result.ID)); n != 1 {
-				t.Errorf("check %s shown %d times (want one intact ID)", result.ID, n)
+			if n := strings.Count(text, qualified(r.Protocol, result.Check)); n != 1 {
+				t.Errorf("check %s shown %d times (want one intact ID)", result.Check, n)
 			}
 		}
 	}
 }
 
 func TestReportBoldsFullCheckIDWithoutChangingLayout(t *testing.T) {
-	results := []iuv.Result{{ID: iuv.CheckChatCompletionsResponseFormatJSONSchema, Status: iuv.Ineffective, Reason: "Received JSON."}}
+	results := []resultRow{{Check: iuv.ResponseFormatJSONSchema, Status: iuv.Ineffective, Reason: "Received JSON."}}
 	bold := func(text string) string { return "\x1b[1;39m" + text + "\x1b[0m" }
 	for _, tc := range []struct {
 		width int
@@ -87,38 +88,38 @@ func TestReportBoldsFullCheckIDWithoutChangingLayout(t *testing.T) {
 		{25, true, bold("chat-completions.response") + "\n" + bold("_format.json_schema")},
 	} {
 		v := textView{width: tc.width, color: true, unicode: true}
-		styled := strings.Join(v.reportResults(results, tc.wrap), "\n")
+		styled := strings.Join(v.reportResults(iuv.ChatCompletions, results, tc.wrap), "\n")
 		if !strings.Contains(styled, tc.id) {
 			t.Errorf("width %d, wrap %t: missing bold check ID in %q", tc.width, tc.wrap, styled)
 		}
 		v.color = false
-		if plain := strings.Join(v.reportResults(results, tc.wrap), "\n"); sgrPattern.ReplaceAllString(styled, "") != plain {
+		if plain := strings.Join(v.reportResults(iuv.ChatCompletions, results, tc.wrap), "\n"); sgrPattern.ReplaceAllString(styled, "") != plain {
 			t.Errorf("width %d, wrap %t: styling changed layout", tc.width, tc.wrap)
 		}
 	}
 }
 
 func TestReportCancellationDoesNotPromoteAcceptedOrSkipped(t *testing.T) {
-	r := &iuv.Report{RequestCount: 1, Results: []iuv.Result{
-		{ID: iuv.CheckMessagesBaseline, Status: iuv.Accepted},
-		{ID: iuv.CheckMessagesStream, Status: iuv.Skipped, Reason: "No request was sent."},
+	r := &iuv.Report{Protocol: iuv.Messages, HTTPAttempts: 1, Results: []iuv.Result{
+		{Check: iuv.Baseline, Status: iuv.Accepted},
+		{Check: iuv.Stream, Status: iuv.Skipped, Reason: "No request was sent."},
 	}}
 	v := textView{width: 80}
-	text := strings.Join(v.report(r, iuv.Messages, context.Canceled), "\n")
-	assertOutput(t, text, "messages\nCanceled | 2/2 resolved", "1 HTTP request", "RESULTS", "messages.baseline", "messages.stream", "No request was sent.")
+	text := strings.Join(v.report(r, context.Canceled), "\n")
+	assertOutput(t, text, "messages\nCanceled | 2/2 resolved", "1 HTTP attempt", "RESULTS", "messages.baseline", "messages.stream", "No request was sent.")
 	if strings.Contains(text, "ATTENTION") || strings.Contains(text, "Completed") {
 		t.Fatalf("unexpected section or state: %s", text)
 	}
 }
 
 func TestRunningDashboardShowsOnlyFinishedResults(t *testing.T) {
-	p := newProgress(iuv.ChatCompletions)
+	p := &progress{}
 	now := time.Unix(100, 0)
-	p.update(iuv.Event{Kind: iuv.RunStarted, Time: now, Total: 3, Model: "deepseek-flash", BaseURL: "https://api.deepseek.com/v1"})
-	p.update(iuv.Event{Kind: iuv.CheckFinished, CheckID: iuv.CheckChatCompletionsBaseline, Status: iuv.Supported, Reason: "Valid baseline."})
-	p.update(iuv.Event{Kind: iuv.CheckFinished, CheckID: iuv.CheckChatCompletionsStream, Status: iuv.Ineffective, Reason: "Received JSON instead of SSE."})
-	p.update(iuv.Event{Kind: iuv.CheckStarted, CheckID: iuv.CheckChatCompletionsTemperature, Time: now})
-	p.update(iuv.Event{Kind: iuv.RequestStarted, CheckID: iuv.CheckChatCompletionsTemperature, Time: now, Phase: iuv.TargetPhase})
+	p.update(iuv.Event{Kind: iuv.ProbeStarted, Protocol: iuv.ChatCompletions, Time: now, Total: 3, Model: "deepseek-flash", BaseURL: "https://api.deepseek.com/v1"})
+	p.update(iuv.Event{Kind: iuv.CheckFinished, Check: iuv.Baseline, Status: iuv.Supported, Reason: "Valid baseline."})
+	p.update(iuv.Event{Kind: iuv.CheckFinished, Check: iuv.Stream, Status: iuv.Ineffective, Reason: "Received JSON instead of SSE."})
+	p.update(iuv.Event{Kind: iuv.CheckStarted, Check: iuv.Temperature, Time: now})
+	p.update(iuv.Event{Kind: iuv.AttemptStarted, Check: iuv.Temperature, Time: now, Phase: iuv.TargetPhase})
 
 	v := textView{width: 80, color: true, unicode: true}
 	text := sgrPattern.ReplaceAllString(strings.Join(v.dashboard(p, now, 24), "\n"), "")
@@ -143,24 +144,29 @@ func TestRunningDashboardShowsOnlyFinishedResults(t *testing.T) {
 
 func TestDashboardUsesFinalReportResultOrderAndScrolls(t *testing.T) {
 	results := []iuv.Result{
-		{ID: iuv.CheckChatCompletionsBaseline, Protocol: iuv.ChatCompletions, Status: iuv.Supported, Reason: "Valid baseline."},
-		{ID: iuv.CheckChatCompletionsStream, Protocol: iuv.ChatCompletions, Status: iuv.Ineffective, Reason: "Received JSON."},
-		{ID: iuv.CheckChatCompletionsTemperature, Protocol: iuv.ChatCompletions, Status: iuv.Accepted, Reason: "Effect not verified."},
-		{ID: iuv.CheckChatCompletionsN, Protocol: iuv.ChatCompletions, Status: iuv.Unsupported, Reason: "Provider rejected n."},
+		{Check: iuv.Baseline, Status: iuv.Supported, Reason: "Valid baseline."},
+		{Check: iuv.Stream, Status: iuv.Ineffective, Reason: "Received JSON."},
+		{Check: iuv.Temperature, Status: iuv.Accepted, Reason: "Effect not verified."},
+		{Check: iuv.N, Status: iuv.Unsupported, Reason: "Provider rejected n.",
+			Verification: &iuv.Verification{Method: "fixture", ValidSamples: 4, PlannedSamples: 6, Cleanup: &iuv.CleanupEvidence{Status: "complete"}}},
 	}
-	p := newProgress(iuv.ChatCompletions)
+	p := &progress{}
 	now := time.Unix(100, 0)
-	p.update(iuv.Event{Kind: iuv.RunStarted, Time: now, Total: len(results), Model: "fixture"})
+	p.update(iuv.Event{Kind: iuv.ProbeStarted, Protocol: iuv.ChatCompletions, Time: now, Total: len(results), Model: "fixture"})
 	for i := len(results) - 1; i >= 0; i-- {
 		r := results[i]
-		p.update(iuv.Event{Kind: iuv.CheckFinished, CheckID: r.ID, Status: r.Status, Reason: r.Reason})
+		event := iuv.Event{Kind: iuv.CheckFinished, Check: r.Check, Status: r.Status, Reason: r.Reason}
+		if r.Check == iuv.N {
+			event.VerificationMethod, event.ValidSamples, event.PlannedSamples, event.CleanupStatus = "fixture", 4, 6, "complete"
+		}
+		p.update(event)
 	}
 
 	v := textView{width: 100, unicode: true}
 	frame := strings.Join(v.dashboard(p, now, 24), "\n")
 	assertOutput(t, frame, "fixture · chat-completions\nRunning · 4/4 resolved",
-		"ATTENTION", "chat-completions.n", "chat-completions.stream", "OTHER RESULTS", "chat-completions.baseline", "chat-completions.temperature", "Ctrl+C cancel")
-	final := strings.Join(v.report(&iuv.Report{Results: results}, iuv.ChatCompletions, nil), "\n")
+		"ATTENTION", "chat-completions.n", "Verification: fixture · Samples: 4/6 valid · Cleanup: complete", "chat-completions.stream", "OTHER RESULTS", "chat-completions.baseline", "chat-completions.temperature", "Ctrl+C cancel")
+	final := strings.Join(v.report(&iuv.Report{Protocol: iuv.ChatCompletions, Results: results}, nil), "\n")
 	_, expected, _ := strings.Cut(final, "\n\nATTENTION\n")
 	_, body, _ := strings.Cut(frame, "\n\nATTENTION\n")
 	if actual := strings.TrimSuffix(body, "\n\nCtrl+C cancel"); actual != expected {
@@ -200,7 +206,7 @@ func TestHelpStartsWithExamplesAndListsProbeOptions(t *testing.T) {
 	if code := run([]string{"probe", "--help"}, &out, &diag); code != 0 || out.Len() > 0 {
 		t.Fatalf("probe help: exit %d, stdout %q", code, out.String())
 	}
-	assertOutput(t, diag.String(), "Check one protocol against a model and API endpoint.\n", "QUICK START", "may incur charges", "REQUIRED", "CHECKS", "REPORT", "Default: text.", "REQUESTS")
+	assertOutput(t, diag.String(), "Check one protocol against a model and API endpoint.\n", "QUICK START", "Without --include", "iuv.AllChecks(protocol)", "may incur charges", "REQUIRED", "CHECKS", "REPORT", "Default: text.", "REQUESTS")
 	for _, opt := range []string{"--base-url URL", "--model MODEL", "--api-key KEY", "--protocol PROTOCOL", "--include IDS", "--deep", "--format FORMAT", "--output FILE", "--timeout DURATION", "--concurrency N", "--retries N", "--interval DURATION"} {
 		if !strings.Contains(diag.String(), opt) {
 			t.Errorf("probe help omitted %s", opt)
@@ -250,19 +256,21 @@ func TestFlagDiagnosticsNeverEchoArguments(t *testing.T) {
 	}
 }
 
-func TestTextReportDoesNotEchoAPIKeyInRunContext(t *testing.T) {
+func TestReportDoesNotEchoAPIKeyInProbeContext(t *testing.T) {
 	const key = "fixture-secret"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.NotFound(w, nil) }))
 	defer srv.Close()
 	var out, diag bytes.Buffer
 	args := []string{"probe", "--base-url", srv.URL + "/" + key, "--model", key, "--api-key", key, "--protocol", "responses", "--include", "responses.baseline"}
-	if code := run(args, &out, &diag); code != 0 || diag.Len() > 0 {
-		t.Fatalf("probe: exit %d, stderr %q", code, diag.String())
+	for _, format := range []string{"text", "json", "markdown"} {
+		out.Reset()
+		if code := run(append(args, "--format", format), &out, &diag); code != 0 || diag.Len() > 0 {
+			t.Fatalf("%s: exit %d, stderr %q", format, code, diag.String())
+		}
+		if strings.Contains(out.String(), key) || (format != "markdown" && strings.Count(out.String(), "[REDACTED]") != 2) {
+			t.Fatalf("%s: probe context not redacted: %s", format, out.String())
+		}
 	}
-	if strings.Contains(out.String(), key) || strings.Count(out.String(), "[REDACTED]") != 2 {
-		t.Fatalf("run context not redacted: %s", out.String())
-	}
-	out.Reset()
 	if code := run(append(args, "--format", key), io.Discard, &diag); code != 1 || strings.Contains(diag.String(), key) {
 		t.Fatalf("configuration error echoed API key or returned wrong exit code: %d %q", code, diag.String())
 	}

@@ -117,16 +117,16 @@ func runState(err error) string {
 	return "Failed"
 }
 
-func httpRequestCount(n int) string {
+func httpAttemptCount(n int) string {
 	if n == 1 {
-		return "1 HTTP request"
+		return "1 HTTP attempt"
 	}
-	return fmt.Sprintf("%d HTTP requests", n)
+	return fmt.Sprintf("%d HTTP attempts", n)
 }
 
 // Resolved checks have a verdict, including skipped checks that never ran.
-func (v textView) runLines(state string, resolved, total, requests int, duration time.Duration) []string {
-	return v.parts(v.section(state), fmt.Sprintf("%d/%d resolved", resolved, total), elapsed(duration)+" elapsed", httpRequestCount(requests))
+func (v textView) runLines(state string, resolved, total, attempts int, duration time.Duration) []string {
+	return v.parts(v.section(state), fmt.Sprintf("%d/%d resolved", resolved, total), elapsed(duration)+" elapsed", httpAttemptCount(attempts))
 }
 
 var statusOrder = []iuv.Status{iuv.Supported, iuv.Accepted, iuv.Unsupported, iuv.Ineffective, iuv.Inconclusive, iuv.Skipped}

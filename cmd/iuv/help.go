@@ -44,7 +44,7 @@ func probeUsage(w io.Writer, f *flag.FlagSet) {
 	_ = writeText(w, func(v textView) []string {
 		lines := []string{"Check one protocol against a model and API endpoint.", "", v.section("QUICK START")}
 		lines = append(lines, probeExample...)
-		lines = append(lines, v.indent("Use --include IDS to run a smaller set of checks.", "  ", colorText)...)
+		lines = append(lines, v.indent("Without --include, the CLI runs all checks for the protocol (SDK: iuv.AllChecks(protocol)). Use --include IDS to narrow the selection; an empty value is invalid.", "  ", colorText)...)
 		lines = append(lines, v.indent(requestWarning, "  ", colorText)...)
 		for _, group := range []struct {
 			title string

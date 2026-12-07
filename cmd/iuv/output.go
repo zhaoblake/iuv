@@ -53,32 +53,54 @@ func protocolName(protocol iuv.Protocol) string {
 	}
 }
 
-func renderReport(w io.Writer, format string, report *iuv.Report, protocol iuv.Protocol, runErr error) error {
+func renderReport(w io.Writer, format string, report *iuv.Report, runErr error) error {
 	switch format {
 	case "json":
 		return encodeJSON(w, report)
 	case "markdown":
 		return renderMarkdownReport(w, report)
 	case "text":
-		return writeText(w, func(v textView) []string { return v.report(report, protocol, runErr) })
+		return writeText(w, func(v textView) []string { return v.report(report, runErr) })
 	default:
 		return fmt.Errorf("unsupported output format: %s", format)
 	}
 }
 
-func (v textView) report(report *iuv.Report, protocol iuv.Protocol, err error) []string {
-	counts := map[iuv.Status]int{}
-	for _, result := range report.Results {
-		counts[result.Status]++
+// resultRow is the display projection shared by progress events and final results.
+type resultRow struct {
+	Check              iuv.Check
+	Status             iuv.Status
+	Reason             string
+	VerificationMethod string
+	ValidSamples       int
+	PlannedSamples     int
+	CleanupStatus      string
+}
+
+func reportRow(result iuv.Result) resultRow {
+	row := resultRow{Check: result.Check, Status: result.Status, Reason: result.Reason}
+	if v := result.Verification; v != nil {
+		row.VerificationMethod, row.ValidSamples, row.PlannedSamples = v.Method, v.ValidSamples, v.PlannedSamples
+		if v.Cleanup != nil {
+			row.CleanupStatus = v.Cleanup.Status
+		}
 	}
+	return row
+}
+
+func (v textView) report(report *iuv.Report, err error) []string {
 	total := len(report.Results)
-	lines := v.probeContext(report.BaseURL, report.Model, protocol)
-	lines = append(lines, v.runLines(runState(err), total, total, report.RequestCount, time.Duration(report.DurationMS)*time.Millisecond)...)
-	if summary := v.statusLines(counts); len(summary) != 0 {
+	lines := v.probeContext(report.BaseURL, report.Model, report.Protocol)
+	lines = append(lines, v.runLines(runState(err), total, total, report.HTTPAttempts, time.Duration(report.DurationMS)*time.Millisecond)...)
+	if summary := v.statusLines(report.Summary); len(summary) != 0 {
 		lines = append(lines, "")
 		lines = append(lines, summary...)
 	}
-	if results := v.reportResults(report.Results, false); len(results) != 0 {
+	rows := make([]resultRow, len(report.Results))
+	for i, result := range report.Results {
+		rows[i] = reportRow(result)
+	}
+	if results := v.reportResults(report.Protocol, rows, false); len(results) != 0 {
 		lines = append(lines, "")
 		lines = append(lines, results...)
 	}
@@ -87,15 +109,15 @@ func (v textView) report(report *iuv.Report, protocol iuv.Protocol, err error) [
 
 // reportResults is shared by the live viewport and the final text report.
 // The viewport wraps wide IDs rather than letting them push terminal rows down.
-func (v textView) reportResults(results []iuv.Result, wrapIDs bool) []string {
-	var groups [otherPriority + 1][]iuv.Result
+func (v textView) reportResults(protocol iuv.Protocol, results []resultRow, wrapIDs bool) []string {
+	var groups [otherPriority + 1][]resultRow
 	for _, result := range results {
 		priority := attentionPriority(result.Status)
 		groups[priority] = append(groups[priority], result)
 	}
 	var lines []string
-	addResult := func(result iuv.Result) {
-		id := cleanCell(string(result.ID))
+	addResult := func(result resultRow) {
+		id := cleanCell(qualified(protocol, result.Check))
 		if v.width < displayWidth(v.status(result.Status))+2+displayWidth(id) {
 			lines = append(lines, v.status(result.Status))
 			lines = append(lines, v.resultID(id, wrapIDs)...)
@@ -103,15 +125,9 @@ func (v textView) reportResults(results []iuv.Result, wrapIDs bool) []string {
 			lines = append(lines, v.resultLabel(result.Status, v.resultID(id, false)[0]))
 		}
 		lines = append(lines, v.indent(result.Reason, "  ", colorText)...)
-		if verification := result.Verification; verification != nil {
-			cleanup := ""
-			if verification.Cleanup != nil {
-				cleanup = verification.Cleanup.Status
-			}
-			lines = append(lines, v.verification(verification.Method, verification.ValidSamples, verification.PlannedSamples, cleanup)...)
-		}
+		lines = append(lines, v.verification(result.VerificationMethod, result.ValidSamples, result.PlannedSamples, result.CleanupStatus)...)
 	}
-	addSection := func(title string, groups ...[]iuv.Result) {
+	addSection := func(title string, groups ...[]resultRow) {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
@@ -147,7 +163,7 @@ func renderMarkdownReport(w io.Writer, report *iuv.Report) error {
 		deep = deep || result.Verification != nil
 	}
 	for _, result := range report.Results {
-		row := []string{string(result.ID), protocolName(result.Protocol), string(result.Status), result.Reason}
+		row := []string{qualified(report.Protocol, result.Check), protocolName(report.Protocol), string(result.Status), result.Reason}
 		if deep {
 			method, samples := "", ""
 			if v := result.Verification; v != nil {

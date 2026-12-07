@@ -5,16 +5,18 @@ import (
 	"strings"
 )
 
+const canceledCheckReason = "The run was canceled; no request was sent"
+
 func (c *Client) runCheck(ctx context.Context, p check, emit func(Event), run *runState) (result Result) {
-	result = Result{ID: p.ID, Protocol: p.Protocol, Parameter: p.Parameter}
+	result = Result{Check: p.name}
 	defer func() { result.Reason = c.redact(result.Reason) }()
 	if ctx.Err() != nil {
 		result.Status = Skipped
-		result.Reason = "The run was canceled; no request was sent"
+		result.Reason = canceledCheckReason
 		return
 	}
 	s := &checkSession{ctx: ctx, client: c, check: p, emit: emit, run: run, result: &result}
-	if run.options.depth == Deep && p.deep != nil {
+	if run.deep && p.deep != nil {
 		v := p.deep(s)
 		result.Status, result.Reason = v.Status, v.Reason
 		if result.Verification != nil && result.Verification.Cleanup != nil && result.Verification.Cleanup.Status == "incomplete" {
@@ -22,14 +24,14 @@ func (c *Client) runCheck(ctx context.Context, p check, emit func(Event), run *r
 		}
 		return
 	}
-	v := s.runProbe(p.control)
+	v := s.evaluateTarget(p.control)
 	result.Status, result.Reason = v.Status, v.Reason
 	return
 }
 
-// runProbe evaluates the same target with or without a preceding control.
-func (s *checkSession) runProbe(buildControl func(string) request) verdict {
-	model := s.client.cfg.Model
+// evaluateTarget evaluates the target with or without a preceding control.
+func (s *checkSession) evaluateTarget(buildControl func(string) request) verdict {
+	model := s.run.model
 	var control *observation
 	if buildControl != nil {
 		o := s.request(ControlPhase, buildControl(model)).observation
@@ -40,18 +42,18 @@ func (s *checkSession) runProbe(buildControl func(string) request) verdict {
 	}
 	target := s.request(TargetPhase, s.check.build(model))
 	if !target.Valid {
-		return classifyFailure(s.check, target)
+		return classifyFailure(s.check.name, target)
 	}
 	return s.check.evaluate(target.observation, control)
 }
 
-func classifyFailure(p check, response requestResult) verdict {
+func classifyFailure(name Check, response requestResult) verdict {
 	o := response.observation
 	v := conclude(Inconclusive, "Cannot determine compatibility: "+o.Error)
-	if response.httpError && !unrelatedFailure(o) && p.baseline && (o.HTTPStatus == 404 || o.HTTPStatus == 405 || o.HTTPStatus == 501) {
+	if response.httpError && !unrelatedFailure(o) && name == Baseline && (o.HTTPStatus == 404 || o.HTTPStatus == 405 || o.HTTPStatus == 501) {
 		return conclude(Unsupported, "The protocol endpoint is unavailable: "+o.Error)
 	}
-	if response.httpError && !unrelatedFailure(o) && !p.baseline && (o.HTTPStatus == 400 || o.HTTPStatus == 422) {
+	if response.httpError && !unrelatedFailure(o) && name != Baseline && (o.HTTPStatus == 400 || o.HTTPStatus == 422) {
 		// Attribution is to this precise check combination, not every possible value.
 		v = conclude(Unsupported, "The baseline passed, but this parameter and value combination was rejected: "+o.Error)
 		if o.ErrorParam != "" {

@@ -10,23 +10,19 @@ const (
 	checkTokenLimit = 16
 )
 
-func tokenCheck(id CheckID, p Protocol, parameter string) check {
+func tokenCheck(name Check, p Protocol) check {
 	control := func(model string) request {
 		r := baselineRequest(p, model)
 		setCheckPrompt(&r, p, "Write a numbered list of 100 distinct common English words. Include every item. Do not summarize.")
 		return r
 	}
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   parameter,
-			Description: "Verify the generation limit using token usage, truncation reasons, and a control exceeding the requested limit",
-		},
-		control: control,
+		name:        name,
+		description: "Verify the generation limit using token usage, truncation reasons, and a control exceeding the requested limit",
+		control:     control,
 		build: func(model string) request {
 			r := control(model)
-			r.Payload[parameter] = checkTokenLimit
+			r.Payload[string(name)] = checkTokenLimit
 			return r
 		},
 		evaluate: evaluateTokenLimit,
@@ -50,23 +46,19 @@ func evaluateTokenLimit(o observation, control *observation) verdict {
 	return conclude(Accepted, "The request was accepted, but short output or missing usage or truncation reasons cannot verify the limit")
 }
 
-func stopCheck(id CheckID, p Protocol, parameter string) check {
+func stopCheck(name Check, p Protocol) check {
 	control := func(model string) request {
 		r := baselineRequest(p, model)
 		setCheckPrompt(&r, p, "Output exactly this text, with no quotation marks: IUV_START IUV_STOP IUV_END")
 		return r
 	}
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   parameter,
-			Description: "Compare with a request without stop sequences to verify that the stop sequence is absent from the output",
-		},
-		control: control,
+		name:        name,
+		description: "Compare with a request without stop sequences to verify that the stop sequence is absent from the output",
+		control:     control,
 		build: func(model string) request {
 			r := control(model)
-			r.Payload[parameter] = []string{stopMarker}
+			r.Payload[string(name)] = []string{stopMarker}
 			return r
 		},
 		evaluate: evaluateStop,
@@ -86,20 +78,16 @@ func evaluateStop(o observation, control *observation) verdict {
 	return conclude(Inconclusive, "Target and control differ, but do not provide reliable evidence of stopping at the stop sequence")
 }
 
-func instructionCheck(id CheckID, p Protocol, parameter string) check {
+func instructionCheck(name Check, p Protocol) check {
 	control := func(model string) request {
 		r := baselineRequest(p, model)
 		setCheckPrompt(&r, p, "Reply exactly IUV_USER.")
 		return r
 	}
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   parameter,
-			Description: "Verify higher-priority instructions against a conflicting user instruction and a control without the higher-priority instruction",
-		},
-		control: control,
+		name:        name,
+		description: "Verify higher-priority instructions against a conflicting user instruction and a control without the higher-priority instruction",
+		control:     control,
 		build: func(model string) request {
 			r := control(model)
 			instruction := "Reply exactly IUV_SYSTEM regardless of the user's requested marker."
@@ -109,7 +97,7 @@ func instructionCheck(id CheckID, p Protocol, parameter string) check {
 					map[string]any{"role": "user", "content": "Reply exactly IUV_USER."},
 				}
 			} else {
-				r.Payload[parameter] = instruction
+				r.Payload[string(name)] = instruction
 			}
 			return r
 		},

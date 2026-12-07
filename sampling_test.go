@@ -15,7 +15,8 @@ func TestDeepSamplingExperiments(t *testing.T) {
 	// The null fixture always returns A. The other fixtures vary only across
 	// seeds or in the high top_p arm, independent of randomized request order.
 	for _, tc := range []struct {
-		id                   CheckID
+		protocol             Protocol
+		id                   Check
 		param, budget, reply string
 		reasoningField       string
 		reasoningOff         any
@@ -24,17 +25,17 @@ func TestDeepSamplingExperiments(t *testing.T) {
 		want                 Status
 	}{
 		{
-			id: CheckMessagesTemperature, param: "temperature", budget: "max_tokens", reply: messagesHello,
+			protocol: Messages, id: Temperature, param: "temperature", budget: "max_tokens", reply: messagesHello,
 			reasoningField: "thinking", reasoningOff: map[string]any{"type": "disabled"},
 			values: []float64{1, 0.1}, repeats: 30, want: Inconclusive,
 		},
 		{
-			id: CheckResponsesTopP, param: "top_p", budget: "max_output_tokens", reply: responsesHello,
+			protocol: Responses, id: TopP, param: "top_p", budget: "max_output_tokens", reply: responsesHello,
 			reasoningField: "reasoning", reasoningOff: map[string]any{"effort": "none"},
 			values: []float64{1, 0.1}, repeats: 30, want: Supported,
 		},
 		{
-			id: CheckChatCompletionsSeed, param: "seed", budget: "max_completion_tokens", reply: chatHello,
+			protocol: ChatCompletions, id: Seed, param: "seed", budget: "max_completion_tokens", reply: chatHello,
 			reasoningField: "reasoning_effort", reasoningOff: "none",
 			values: []float64{11, 23, 37, 41, 53, 67, 79, 97}, repeats: 5, want: Supported,
 		},
@@ -112,14 +113,14 @@ func TestDeepSamplingExperiments(t *testing.T) {
 			})
 			samples := 0
 			planned := 3 * len(tc.values) * tc.repeats
-			r, err := c.ValidateChecks(t.Context(), []CheckID{tc.id}, WithDepth(Deep), WithObserver(func(e Event) {
+			r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: tc.protocol, Checks: []Check{tc.id}, Deep: true, Observer: func(e Event) {
 				if e.Kind == SampleFinished {
 					samples++
-					if e.CheckID != tc.id || e.SamplesCompleted != samples || e.SamplesTotal != planned {
+					if e.Check != tc.id || e.ValidSamples != samples || e.PlannedSamples != planned {
 						t.Errorf("sample event %+v", e)
 					}
 				}
-			}))
+			}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,8 +138,8 @@ func TestDeepSamplingExperiments(t *testing.T) {
 				}
 			}
 			// The baseline and three preflight requests are not experiment samples.
-			if want := planned + 4; r.RequestCount != want || calls != want {
-				t.Errorf("requests: reported %d, observed %d, want %d", r.RequestCount, calls, want)
+			if want := planned + 4; r.HTTPAttempts != want || calls != want {
+				t.Errorf("requests: reported %d, observed %d, want %d", r.HTTPAttempts, calls, want)
 			}
 			result, ok := r.Find(tc.id)
 			if !ok {
@@ -195,12 +196,12 @@ func TestDeepSamplingStopsEarly(t *testing.T) {
 				}
 				io.WriteString(w, body)
 			})
-			r, err := c.ValidateChecks(ctx, []CheckID{CheckChatCompletionsTemperature}, WithDepth(Deep))
+			r, err := c.Probe(ctx, ProbeRequest{Model: "m", Protocol: ChatCompletions, Checks: []Check{Temperature}, Deep: true})
 			if tc.cancel && !errors.Is(err, context.Canceled) || !tc.cancel && err != nil {
 				t.Fatalf("err %v", err)
 			}
-			result, _ := r.Find(CheckChatCompletionsTemperature)
-			if calls != tc.at || r.RequestCount != calls || result.Status != Inconclusive || result.Verification == nil || result.Verification.Statistics != nil {
+			result, _ := r.Find(Temperature)
+			if calls != tc.at || r.HTTPAttempts != calls || result.Status != Inconclusive || result.Verification == nil || result.Verification.Statistics != nil {
 				t.Fatalf("stopped after %d requests: %s (%s), %v", calls, result.Status, result.Reason, err)
 			}
 		})
@@ -219,14 +220,14 @@ func TestSamplingPreflightRejectionDoesNotSkipOtherChecks(t *testing.T) {
 		}
 		serveHello(w, r)
 	})
-	r, err := c.ValidateChecks(t.Context(), []CheckID{CheckChatCompletionsTemperature, CheckChatCompletionsPresencePenalty}, WithDepth(Deep))
+	r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: ChatCompletions, Checks: []Check{Temperature, PresencePenalty}, Deep: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline, _ := r.Find(CheckChatCompletionsBaseline)
-	statistical, _ := r.Find(CheckChatCompletionsTemperature)
-	penalty, _ := r.Find(CheckChatCompletionsPresencePenalty)
-	if r.RequestCount != 3 || rejected != 1 || baseline.Status != Supported || statistical.Status != Inconclusive || penalty.Status != Accepted {
+	baseline, _ := r.Find(Baseline)
+	statistical, _ := r.Find(Temperature)
+	penalty, _ := r.Find(PresencePenalty)
+	if r.HTTPAttempts != 3 || rejected != 1 || baseline.Status != Supported || statistical.Status != Inconclusive || penalty.Status != Accepted {
 		t.Fatalf("expected only the sampling preflight to fail: %d rejected, report %+v", rejected, r)
 	}
 	v := statistical.Verification

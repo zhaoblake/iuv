@@ -3,41 +3,40 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/zhaoblake/iuv"
 )
 
-// The CLI resolves names from SDK metadata before opening a terminal display.
-// The SDK adds baselines only for protocols that actually have selected checks.
-func selectCheckIDs(protocol iuv.Protocol, include string) ([]iuv.CheckID, error) {
-	catalog := iuv.Checks()
-	var ids []iuv.CheckID
+// CLI IDs are qualified so names printed by list can be copied unambiguously.
+func qualified(protocol iuv.Protocol, check iuv.Check) string {
+	return string(protocol) + "." + string(check)
+}
+
+func selectChecks(protocol iuv.Protocol, include string) ([]iuv.Check, error) {
+	available := iuv.AllChecks(protocol)
 	if include == "" {
-		for _, item := range catalog {
-			if item.Protocol == protocol {
-				ids = append(ids, item.ID)
-			}
-		}
-		return ids, nil
+		return available, nil
 	}
-	byID := make(map[iuv.CheckID]iuv.CheckInfo, len(catalog))
-	for _, item := range catalog {
-		byID[item.ID] = item
-	}
+	var checks []iuv.Check
 	for value := range strings.SplitSeq(include, ",") {
-		id := iuv.CheckID(strings.TrimSpace(value))
+		id := strings.TrimSpace(value)
 		if id == "" {
 			return nil, errors.New("include must not contain empty check IDs")
 		}
-		item, ok := byID[id]
-		if !ok {
+		prefix, name, ok := strings.Cut(id, ".")
+		if !ok || prefix == "" || name == "" {
 			return nil, fmt.Errorf("unknown check %q", id)
 		}
-		if item.Protocol != protocol {
+		if prefix != string(protocol) {
 			return nil, fmt.Errorf("check %q belongs to an unselected protocol", id)
 		}
-		ids = append(ids, id)
+		check := iuv.Check(name)
+		if !slices.Contains(available, check) {
+			return nil, fmt.Errorf("unknown check %q", id)
+		}
+		checks = append(checks, check)
 	}
-	return ids, nil
+	return checks, nil
 }

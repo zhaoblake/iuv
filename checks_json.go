@@ -7,13 +7,9 @@ import (
 
 func jsonObjectCheck() check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          CheckChatCompletionsResponseFormatJSONObject,
-			Protocol:    ChatCompletions,
-			Parameter:   "response_format.json_object",
-			Description: "Verify JSON format constraints against a plain-text control; schema mode also checks strict structure",
-		},
-		control: func(model string) request { return jsonControlRequest(ChatCompletions, model) },
+		name:        ResponseFormatJSONObject,
+		description: "Verify JSON format constraints against a plain-text control; schema mode also checks strict structure",
+		control:     func(model string) request { return jsonControlRequest(ChatCompletions, model) },
 		build: func(model string) request {
 			r := jsonControlRequest(ChatCompletions, model)
 			r.Payload["response_format"] = map[string]any{"type": "json_object"}
@@ -23,19 +19,11 @@ func jsonObjectCheck() check {
 	}
 }
 
-func jsonSchemaCheck(id CheckID, p Protocol) check {
-	parameter := "response_format.json_schema"
-	if p == Responses {
-		parameter = "text.format.json_schema"
-	}
+func jsonSchemaCheck(name Check, p Protocol) check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   parameter,
-			Description: "Verify JSON format constraints against a plain-text control; schema mode also checks strict structure",
-		},
-		control: func(model string) request { return jsonControlRequest(p, model) },
+		name:        name,
+		description: "Verify JSON format constraints against a plain-text control; schema mode also checks strict structure",
+		control:     func(model string) request { return jsonControlRequest(p, model) },
 		build: func(model string) request {
 			r := jsonControlRequest(p, model)
 			if p == Responses {

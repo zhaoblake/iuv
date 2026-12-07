@@ -1,15 +1,11 @@
 package iuv
 
-func streamCheck(id CheckID, p Protocol) check {
+func streamCheck(p Protocol) check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   "stream",
-			Description: "Validate SSE streaming and complete termination events",
-		},
-		build:    func(model string) request { return streamRequest(p, model) },
-		evaluate: evaluateStream,
+		name:        Stream,
+		description: "Validate SSE streaming and complete termination events",
+		build:       func(model string) request { return streamRequest(p, model) },
+		evaluate:    evaluateStream,
 	}
 }
 
@@ -31,13 +27,9 @@ func evaluateStream(o observation, _ *observation) verdict {
 
 func streamUsageCheck() check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          CheckChatCompletionsStreamOptionsIncludeUsage,
-			Protocol:    ChatCompletions,
-			Parameter:   "stream_options.include_usage",
-			Description: "Verify streaming token usage against a control; requires stream=true",
-		},
-		control: func(model string) request { return streamRequest(ChatCompletions, model) },
+		name:        StreamOptionsIncludeUsage,
+		description: "Verify streaming token usage against a control; requires stream=true",
+		control:     func(model string) request { return streamRequest(ChatCompletions, model) },
 		build: func(model string) request {
 			r := streamRequest(ChatCompletions, model)
 			r.Payload["stream_options"] = map[string]any{"include_usage": true}

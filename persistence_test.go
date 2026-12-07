@@ -70,7 +70,7 @@ func TestDeepStoreReadback(t *testing.T) {
 					}
 					trace = append(trace, r.Method+" "+id)
 				})
-				r, err := c.ValidateChecks(t.Context(), []CheckID{CheckResponsesStore}, WithDepth(Deep))
+				r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: Responses, Checks: []Check{Store}, Deep: true})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -82,9 +82,9 @@ func TestDeepStoreReadback(t *testing.T) {
 				if !tc.absent {
 					want = append(want, "DELETE resp_target")
 				}
-				res, _ := r.Find(CheckResponsesStore)
+				res, _ := r.Find(Store)
 				v := res.Verification
-				if !slices.Equal(trace, want) || res.Status != tc.want || r.RequestCount != len(want) || v == nil || v.Cleanup == nil || v.Cleanup.Status != "complete" || v.Cleanup.Tracked != 2 {
+				if !slices.Equal(trace, want) || res.Status != tc.want || r.HTTPAttempts != len(want) || v == nil || v.Cleanup == nil || v.Cleanup.Status != "complete" || v.Cleanup.Tracked != 2 {
 					t.Fatalf("trace %v; verdict %s, verification %+v", trace, res.Status, v)
 				}
 				if tc.want == Inconclusive && v.PersistenceVerified != nil || tc.want != Inconclusive && (v.PersistenceVerified == nil || *v.PersistenceVerified != tc.absent) {
@@ -124,13 +124,13 @@ func TestPersistenceCleansUpAfterCancellation(t *testing.T) {
 			io.WriteString(w, deletionReply("wrong-id"))
 		}
 	})
-	r, err := c.ValidateChecks(ctx, []CheckID{CheckResponsesStore}, WithDepth(Deep))
+	r, err := c.Probe(ctx, ProbeRequest{Model: "m", Protocol: Responses, Checks: []Check{Store}, Deep: true})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err %v", err)
 	}
-	result, _ := r.Find(CheckResponsesStore)
+	result, _ := r.Find(Store)
 	v := result.Verification
-	if result.Status != Inconclusive || !slices.Equal(deletes, []string{"/v1/responses/owned"}) || r.RequestCount != 4 || v == nil || v.Cleanup == nil || v.Cleanup.Status != "incomplete" || v.Cleanup.Deleted != 0 {
+	if result.Status != Inconclusive || !slices.Equal(deletes, []string{"/v1/responses/owned"}) || r.HTTPAttempts != 4 || v == nil || v.Cleanup == nil || v.Cleanup.Status != "incomplete" || v.Cleanup.Deleted != 0 {
 		t.Fatalf("deletes %v, verdict %+v", deletes, result)
 	}
 }
@@ -198,7 +198,7 @@ func TestMetadataEchoAndPersistence(t *testing.T) {
 				}
 				json.NewEncoder(w).Encode(map[string]any{"object": "response", "id": id, "status": "completed", "output": []any{}, "metadata": metadata})
 			})
-			r, err := c.ValidateChecks(t.Context(), []CheckID{CheckResponsesMetadata}, WithDepth(Deep))
+			r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: Responses, Checks: []Check{Metadata}, Deep: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -209,10 +209,10 @@ func TestMetadataEchoAndPersistence(t *testing.T) {
 				t.Errorf("attempted deletions = %v, want %d", deleted, tc.fixtures)
 			}
 			// One baseline, then a create, readback, and cleanup per fixture.
-			if want := 1 + 3*tc.fixtures; r.RequestCount != want {
-				t.Errorf("requests = %d, want %d", r.RequestCount, want)
+			if want := 1 + 3*tc.fixtures; r.HTTPAttempts != want {
+				t.Errorf("requests = %d, want %d", r.HTTPAttempts, want)
 			}
-			res, ok := r.Find(CheckResponsesMetadata)
+			res, ok := r.Find(Metadata)
 			if !ok {
 				t.Fatal("missing metadata result")
 			}

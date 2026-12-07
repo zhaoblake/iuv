@@ -2,6 +2,7 @@ package iuv
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -39,9 +40,9 @@ func TestStreamedToolCallAssembly(t *testing.T) {
 }
 
 func TestParallelToolsUsesMatchedControlOnlyInDeepMode(t *testing.T) {
-	for _, id := range []CheckID{CheckResponsesParallelToolCalls, CheckChatCompletionsParallelToolCalls} {
-		for _, depth := range []Depth{Basic, Deep} {
-			t.Run(string(id)+"/"+string(depth), func(t *testing.T) {
+	for _, protocol := range []Protocol{Responses, ChatCompletions} {
+		for _, deep := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/deep=%t", protocol, deep), func(t *testing.T) {
 				var control, target map[string]any
 				c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
 					p := readPayload(t, r)
@@ -54,7 +55,7 @@ func TestParallelToolsUsesMatchedControlOnlyInDeepMode(t *testing.T) {
 					tools, _ := p["tools"].([]any)
 					for _, raw := range tools {
 						tool, _ := raw.(map[string]any)
-						if id == CheckChatCompletionsParallelToolCalls {
+						if protocol == ChatCompletions {
 							tool, _ = tool["function"].(map[string]any)
 						}
 						name, _ := tool["name"].(string)
@@ -76,19 +77,19 @@ func TestParallelToolsUsesMatchedControlOnlyInDeepMode(t *testing.T) {
 					} else {
 						control = p
 					}
-					writeToolReply(w, id, wantCalls)
+					writeToolReply(w, protocol, wantCalls)
 				})
-				r, err := c.ValidateChecks(t.Context(), []CheckID{id}, WithDepth(depth))
+				r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: protocol, Checks: []Check{ParallelToolCalls}, Deep: deep})
 				if err != nil {
 					t.Fatal(err)
 				}
-				result, _ := r.Find(id)
+				result, _ := r.Find(ParallelToolCalls)
 				if target == nil {
 					t.Fatal("no flagged request sent")
 				}
-				if depth == Basic {
-					if control != nil || r.RequestCount != 2 || result.Status != Accepted {
-						t.Errorf("basic: requests %d, result %+v", r.RequestCount, result)
+				if !deep {
+					if control != nil || r.HTTPAttempts != 2 || result.Status != Accepted {
+						t.Errorf("basic: requests %d, result %+v", r.HTTPAttempts, result)
 					}
 					return
 				}
@@ -96,18 +97,18 @@ func TestParallelToolsUsesMatchedControlOnlyInDeepMode(t *testing.T) {
 				if !reflect.DeepEqual(control, target) {
 					t.Errorf("requests differ beyond flag: control %v, target %v", control, target)
 				}
-				if r.RequestCount != 3 || result.Status != Supported || result.Verification == nil || result.Verification.Method != "controlled_comparison" {
-					t.Errorf("deep: requests %d, result %+v", r.RequestCount, result)
+				if r.HTTPAttempts != 3 || result.Status != Supported || result.Verification == nil || result.Verification.Method != "controlled_comparison" {
+					t.Errorf("deep: requests %d, result %+v", r.HTTPAttempts, result)
 				}
 			})
 		}
 	}
 }
 
-func writeToolReply(w http.ResponseWriter, id CheckID, names []string) {
+func writeToolReply(w http.ResponseWriter, protocol Protocol, names []string) {
 	w.Header().Set("Content-Type", "application/json")
 	var calls []map[string]any
-	if id == CheckResponsesParallelToolCalls {
+	if protocol == Responses {
 		for _, name := range names {
 			calls = append(calls, map[string]any{"type": "function_call", "name": name, "arguments": "{}"})
 		}

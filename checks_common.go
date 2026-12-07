@@ -4,41 +4,27 @@ import "strings"
 
 const checkValue = "iuv-ok"
 
-func baselineCheck(id CheckID, p Protocol) check {
+func baselineCheck(p Protocol) check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   "baseline",
-			Description: "Validate a minimal non-streaming request and the protocol response structure",
+		name:        Baseline,
+		description: "Validate a minimal non-streaming request and the protocol response structure",
+		build:       func(model string) request { return baselineRequest(p, model) },
+		evaluate: func(observation, *observation) verdict {
+			return conclude(Supported, "The minimal non-streaming request returned a valid protocol response")
 		},
-		baseline: true,
-		build:    func(model string) request { return baselineRequest(p, model) },
-		evaluate: evaluateBaseline,
 	}
-}
-
-func evaluateBaseline(o observation, _ *observation) verdict {
-	if o.Valid {
-		return conclude(Supported, "The minimal non-streaming request returned a valid protocol response")
-	}
-	return conclude(Inconclusive, "No valid protocol response was received")
 }
 
 // acceptanceCheck checks request acceptance with explicitly named payload fields.
 // Nested fields are supplied as objects rather than inferred from the probe ID.
-func acceptanceCheck(id CheckID, p Protocol, parameter, description string, fields map[string]any) check {
-	return parameterCheck(id, p, parameter, description, fields, nil, false)
+func acceptanceCheck(name Check, p Protocol, description string, fields map[string]any) check {
+	return parameterCheck(name, p, description, fields, nil, false)
 }
 
-func parameterCheck(id CheckID, p Protocol, parameter, description string, fields map[string]any, deep func(*checkSession) verdict, statistical bool) check {
+func parameterCheck(name Check, p Protocol, description string, fields map[string]any, deep func(*checkSession) verdict, statistical bool) check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   parameter,
-			Description: description,
-		},
+		name:        name,
+		description: description,
 		build: func(model string) request {
 			r := baselineRequest(p, model)
 			for key, value := range fields {

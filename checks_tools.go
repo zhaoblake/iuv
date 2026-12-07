@@ -12,29 +12,21 @@ const (
 	toolChoicePrompt = "Call the " + toolChoiceA + " tool with value iuv-ok. Do not provide a text answer."
 )
 
-func toolsCheck(id CheckID, p Protocol) check {
+func toolsCheck(p Protocol) check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   "tools",
-			Description: "Verify a structured iuv_echo call with arguments matching the declared schema",
-		},
-		build:    func(model string) request { return toolRequest(p, model, toolPrompt, "iuv_echo") },
-		evaluate: evaluateTools,
+		name:        Tools,
+		description: "Verify a structured iuv_echo call with arguments matching the declared schema",
+		build:       func(model string) request { return toolRequest(p, model, toolPrompt, "iuv_echo") },
+		evaluate:    evaluateTools,
 	}
 }
 
-func toolChoiceCheck(id CheckID, p Protocol) check {
+func toolChoiceCheck(p Protocol) check {
 	control := func(model string) request { return toolRequest(p, model, toolChoicePrompt, toolChoiceA, toolChoiceB) }
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          id,
-			Protocol:    p,
-			Parameter:   "tool_choice",
-			Description: "Verify that forcing iuv_echo_b overrides a prompt to call iuv_echo_a with both tools declared",
-		},
-		control: control,
+		name:        ToolChoice,
+		description: "Verify that forcing iuv_echo_b overrides a prompt to call iuv_echo_a with both tools declared",
+		control:     control,
 		build: func(model string) request {
 			r := control(model)
 			setForcedToolChoice(&r, p, toolChoiceB)

@@ -1,43 +1,17 @@
 package iuv
 
-var (
-	messagesBaseline      = baselineCheck(CheckMessagesBaseline, Messages)
-	messagesStream        = streamCheck(CheckMessagesStream, Messages)
-	messagesTemperature   = samplingCheck(CheckMessagesTemperature, Messages, "temperature", 0.3)
-	messagesTopP          = samplingCheck(CheckMessagesTopP, Messages, "top_p", 0.8)
-	messagesMaxTokens     = tokenCheck(CheckMessagesMaxTokens, Messages, "max_tokens")
-	messagesStopSequences = stopCheck(CheckMessagesStopSequences, Messages, "stop_sequences")
-	messagesSystem        = instructionCheck(CheckMessagesSystem, Messages, "system")
-	messagesTopK          = acceptanceCheck(CheckMessagesTopK, Messages, "top_k",
-		"Check top_k acceptance; statistical effects are not verified",
-		map[string]any{"top_k": 20})
-	messagesThinking   = thinkingCheck()
-	messagesTools      = toolsCheck(CheckMessagesTools, Messages)
-	messagesToolChoice = toolChoiceCheck(CheckMessagesToolChoice, Messages)
-)
-
 var messagesChecks = []check{
-	messagesBaseline,
-	messagesStream,
-	messagesTemperature,
-	messagesTopP,
-	messagesMaxTokens,
-	messagesStopSequences,
-	messagesSystem,
-	messagesTopK,
-	messagesThinking,
-	messagesTools,
-	messagesToolChoice,
+	streamCheck(Messages),
+	samplingCheck(Temperature, Messages, 0.3), samplingCheck(TopP, Messages, 0.8),
+	tokenCheck(MaxTokens, Messages), stopCheck(StopSequences, Messages), instructionCheck(System, Messages),
+	acceptanceCheck(TopK, Messages, "Check top_k acceptance; statistical effects are not verified", map[string]any{"top_k": 20}),
+	thinkingCheck(), toolsCheck(Messages), toolChoiceCheck(Messages),
 }
 
 func thinkingCheck() check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          CheckMessagesThinking,
-			Protocol:    Messages,
-			Parameter:   "thinking",
-			Description: "Enable thinking with max_tokens=2048; may generate many tokens",
-		},
+		name:        Thinking,
+		description: "Enable thinking with max_tokens=2048; may generate many tokens",
 		build: func(model string) request {
 			r := baselineRequest(Messages, model)
 			r.Payload["max_tokens"] = 2048

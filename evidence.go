@@ -1,8 +1,7 @@
 package iuv
 
 // Evidence contains request metadata, never credentials or generated content.
-// Role is target, control, preflight, readback, cleanup, or baseline
-// (when a failed baseline blocks a check).
+// Role is target, control, preflight, readback, or cleanup.
 type Evidence struct {
 	Role           string `json:"role"`
 	Method         string `json:"method,omitempty"`

@@ -11,11 +11,11 @@ import (
 	"github.com/zhaoblake/iuv"
 )
 
-type validationFunc func(context.Context, func(iuv.Event)) (*iuv.Report, error)
+type probeFunc func(context.Context, func(iuv.Event)) (*iuv.Report, error)
 
 // One loop owns the display. The SDK observer only transfers events; it never
 // writes to the terminal or shares mutable state with the renderer.
-func runWithProgress(ctx context.Context, run validationFunc, display *terminal, protocol iuv.Protocol) (*iuv.Report, error) {
+func runWithProgress(ctx context.Context, run probeFunc, display *terminal) (*iuv.Report, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer display.close()
@@ -28,7 +28,7 @@ func runWithProgress(ctx context.Context, run validationFunc, display *terminal,
 	go func() {
 		report, err := run(ctx, func(e iuv.Event) {
 			switch e.Kind {
-			case iuv.RunStarted, iuv.RequestStarted, iuv.CheckFinished:
+			case iuv.ProbeStarted, iuv.AttemptStarted, iuv.CheckFinished:
 				events <- e
 			}
 		})
@@ -36,7 +36,7 @@ func runWithProgress(ctx context.Context, run validationFunc, display *terminal,
 	}()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
-	p := newProgress(protocol)
+	p := &progress{}
 	input := display.input
 	var keys keyDecoder
 	var displayErr error
@@ -52,7 +52,7 @@ func runWithProgress(ctx context.Context, run validationFunc, display *terminal,
 		select {
 		case e := <-events:
 			p.update(e)
-			if e.Kind == iuv.RunStarted {
+			if e.Kind == iuv.ProbeStarted {
 				draw()
 			}
 		case <-tick.C:
@@ -85,46 +85,37 @@ type progress struct {
 	baseURL, model      string
 	protocol            iuv.Protocol
 	started             time.Time
-	total, requests     int
-	results             []iuv.Result
-	catalogOrder        map[iuv.CheckID]int
+	total, httpAttempts int
+	results             []resultRow
+	catalogOrder        map[iuv.Check]int
 	offset, page, limit int
-}
-
-func newProgress(protocol iuv.Protocol) *progress {
-	order := map[iuv.CheckID]int{}
-	for i, check := range iuv.Checks() {
-		order[check.ID] = i + 1
-	}
-	return &progress{protocol: protocol, catalogOrder: order}
 }
 
 func (p *progress) update(e iuv.Event) {
 	switch e.Kind {
-	case iuv.RunStarted:
-		p.baseURL, p.model, p.total, p.started = e.BaseURL, e.Model, e.Total, e.Time
-	case iuv.RequestStarted:
-		p.requests++
-	case iuv.CheckFinished:
-		result := iuv.Result{ID: e.CheckID, Status: e.Status, Reason: e.Reason}
-		if e.VerificationMethod != "" || e.SamplesTotal > 0 || e.CleanupStatus != "" {
-			result.Verification = &iuv.Verification{
-				Method: e.VerificationMethod, ValidSamples: e.SamplesCompleted, PlannedSamples: e.SamplesTotal,
-			}
-			if e.CleanupStatus != "" {
-				result.Verification.Cleanup = &iuv.CleanupEvidence{Status: e.CleanupStatus}
-			}
+	case iuv.ProbeStarted:
+		p.protocol = e.Protocol
+		p.catalogOrder = make(map[iuv.Check]int)
+		for i, check := range iuv.AllChecks(e.Protocol) {
+			p.catalogOrder[check] = i + 1
 		}
-		p.results = append(p.results, result)
+		p.baseURL, p.model, p.total, p.started = e.BaseURL, e.Model, e.Total, e.Time
+	case iuv.AttemptStarted:
+		p.httpAttempts++
+	case iuv.CheckFinished:
+		p.results = append(p.results, resultRow{
+			Check: e.Check, Status: e.Status, Reason: e.Reason,
+			VerificationMethod: e.VerificationMethod, ValidSamples: e.ValidSamples, PlannedSamples: e.PlannedSamples, CleanupStatus: e.CleanupStatus,
+		})
 		// Concurrent checks can finish in any order. Match the final report's
 		// catalog order within each result group as the live report fills in.
-		rank := func(id iuv.CheckID) int {
+		rank := func(id iuv.Check) int {
 			if n := p.catalogOrder[id]; n > 0 {
 				return n
 			}
 			return len(p.catalogOrder) + 1
 		}
-		slices.SortStableFunc(p.results, func(a, b iuv.Result) int { return cmp.Compare(rank(a.ID), rank(b.ID)) })
+		slices.SortStableFunc(p.results, func(a, b resultRow) int { return cmp.Compare(rank(a.Check), rank(b.Check)) })
 	}
 }
 

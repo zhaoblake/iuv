@@ -22,11 +22,11 @@ func (h fixtureHandler) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func fixtureClient(t *testing.T, handler fixtureHandler, configure ...func(*Config)) *Client {
 	t.Helper()
-	cfg := Config{BaseURL: "https://fixture.invalid", Model: "fixture-model", HTTPClient: &http.Client{Transport: handler}}
+	cfg := Config{BaseURL: "https://fixture.invalid", HTTPClient: &http.Client{Transport: handler}}
 	for _, f := range configure {
 		f(&cfg)
 	}
-	c, err := New(cfg)
+	c, err := NewClient(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

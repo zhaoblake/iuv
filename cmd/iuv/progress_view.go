@@ -12,7 +12,7 @@ func (v textView) dashboard(p *progress, now time.Time, height int) []string {
 	if !p.started.IsZero() {
 		duration = now.Sub(p.started)
 	}
-	status := v.runLines("Running", len(p.results), p.total, p.requests, duration)
+	status := v.runLines("Running", len(p.results), p.total, p.httpAttempts, duration)
 	footer := v.parts(action)
 	if v.width < 20 || height <= len(status)+len(footer) {
 		compact := append(status, footer...)
@@ -26,7 +26,7 @@ func (v textView) dashboard(p *progress, now time.Time, height int) []string {
 	}
 	lines = append(lines, status...)
 
-	body := v.reportResults(p.results, true)
+	body := v.reportResults(p.protocol, p.results, true)
 	if len(body) == 0 {
 		body = v.prose("Waiting for the first result.", colorText)
 	}

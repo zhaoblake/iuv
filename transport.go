@@ -86,7 +86,7 @@ func (c *Client) request(ctx context.Context, protocol Protocol, req request, no
 			obs.httpError = false
 			break
 		}
-		attemptCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
+		attemptCtx, cancel := context.WithTimeout(ctx, c.cfg.AttemptTimeout)
 		var payload io.Reader
 		if method == http.MethodPost {
 			payload = bytes.NewReader(body)
@@ -115,7 +115,7 @@ func (c *Client) request(ctx context.Context, protocol Protocol, req request, no
 		for k, v := range c.cfg.Headers {
 			httpReq.Header[http.CanonicalHeaderKey(k)] = append([]string(nil), v...)
 		}
-		notify(Event{Kind: RequestStarted, Time: time.Now(), Attempt: attempt + 1})
+		notify(Event{Kind: AttemptStarted, Time: time.Now(), Attempt: attempt + 1})
 		resp, err := c.http.Do(httpReq)
 		obs = requestResult{observation: observation{Attempts: attempt + 1}}
 		if err != nil {

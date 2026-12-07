@@ -32,14 +32,14 @@ func probe(args []string, stdout, stderr io.Writer) int {
 		}
 		return protocolErr
 	})
-	include := f.String("include", "", "Comma-separated check `IDS`; required baselines are added.")
+	include := f.String("include", "", "Comma-separated fully qualified check `IDS`, e.g. responses.stream. The baseline is added automatically.")
 	deep := f.Bool("deep", false, "Enable sampling, parallel tool controls, and persistence checks.")
 	format := f.String("format", "text", "Report `FORMAT`: text, json, or markdown.")
 	output := f.String("output", "", "Write a private `FILE` (0600). Default: stdout.")
-	timeout := f.Duration("timeout", 60*time.Second, "Timeout `DURATION` per request.")
+	timeout := f.Duration("timeout", 60*time.Second, "Timeout `DURATION` per HTTP attempt.")
 	concurrency := f.Int("concurrency", 2, "Up to `N` concurrent checks, including baselines (1–128).")
 	retries := f.Int("retries", 1, "Up to `N` retries for HTTP 429 or 5xx (0–10).")
-	interval := f.Duration("interval", 0, "Minimum `DURATION` between request starts, e.g. 500ms.")
+	interval := f.Duration("interval", 0, "Minimum `DURATION` between HTTP attempt starts, e.g. 500ms.")
 	redact := func(value string) string {
 		if *apiKey != "" {
 			return strings.ReplaceAll(value, *apiKey, "[REDACTED]")
@@ -76,23 +76,22 @@ func probe(args []string, stdout, stderr io.Writer) int {
 	if *timeout <= 0 || *concurrency <= 0 || *concurrency > 128 || *retries < 0 || *interval < 0 {
 		return badConfig("timeout must be positive, concurrency must be 1..128, and retries and interval must not be negative")
 	}
-	ids, err := selectCheckIDs(protocol, *include)
+	checks, err := selectChecks(protocol, *include)
 	if err != nil {
 		return badConfig(err.Error())
 	}
-	client, err := iuv.New(iuv.Config{
-		BaseURL: *baseURL, APIKey: *apiKey, Model: *model,
-		Timeout: *timeout, MaxRetries: *retries, MinInterval: *interval,
+	client, err := iuv.NewClient(iuv.Config{
+		BaseURL: *baseURL, APIKey: *apiKey,
+		AttemptTimeout: *timeout, MaxRetries: *retries, MinInterval: *interval,
 	})
 	if err != nil {
 		return badConfig(err.Error())
 	}
-	depth := iuv.Basic
-	if *deep {
-		depth = iuv.Deep
-	}
-	validate := func(ctx context.Context, observe func(iuv.Event)) (*iuv.Report, error) {
-		return client.ValidateChecks(ctx, ids, iuv.WithConcurrency(*concurrency), iuv.WithObserver(observe), iuv.WithDepth(depth))
+	runProbe := func(ctx context.Context, observe func(iuv.Event)) (*iuv.Report, error) {
+		return client.Probe(ctx, iuv.ProbeRequest{
+			Model: *model, Protocol: protocol, Checks: checks, Deep: *deep,
+			Concurrency: *concurrency, Observer: observe,
+		})
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -103,12 +102,12 @@ func probe(args []string, stdout, stderr io.Writer) int {
 	var report *iuv.Report
 	var runErr error
 	if display == nil {
-		report, runErr = validate(ctx, nil)
+		report, runErr = runProbe(ctx, nil)
 	} else {
-		report, runErr = runWithProgress(ctx, validate, display, protocol)
+		report, runErr = runWithProgress(ctx, runProbe, display)
 	}
 	if report != nil {
-		write := func(w io.Writer) error { return renderReport(w, *format, report, protocol, runErr) }
+		write := func(w io.Writer) error { return renderReport(w, *format, report, runErr) }
 		if *output == "" {
 			err = write(stdout)
 		} else {

@@ -16,10 +16,10 @@ var samplingPrompts = [...]string{
 	"Choose a title for a short story. Reply with exactly one option letter, A through H, without explanation. A: The Last Train B: A Letter After Rain C: Midnight Garden D: A Stranger's Map E: The Missing Bell F: Summer Echoes G: The Nameless Street H: A Light in the Window",
 }
 
-func samplingCheck(id CheckID, p Protocol, parameter string, basicValue float64) check {
-	return parameterCheck(id, p, parameter,
+func samplingCheck(name Check, p Protocol, basicValue float64) check {
+	return parameterCheck(name, p,
 		"Check acceptance; deep mode compares repeated samples with other sampling parameters omitted",
-		map[string]any{parameter: basicValue}, runSampling, true)
+		map[string]any{string(name): basicValue}, runSampling, true)
 }
 
 func samplingRequest(p Protocol, model, prompt string) request {
@@ -100,12 +100,12 @@ func runSampling(s *checkSession) verdict {
 	v.PromptSetVersion = "sampling-v1"
 	v.TestedValues = []float64{1, 0.1}
 	v.OmittedParameters = []string{"seed", "top_p"}
-	if s.check.Parameter == "top_p" {
+	if s.check.name == TopP {
 		v.OmittedParameters = []string{"seed", "temperature"}
 	}
 	const slots = 2 * samplesPerArm
 	v.PlannedSamples = len(samplingPrompts) * slots
-	base := func(i int) request { return samplingRequest(s.check.Protocol, s.client.cfg.Model, samplingPrompts[i]) }
+	base := func(i int) request { return samplingRequest(s.run.protocol, s.run.model, samplingPrompts[i]) }
 	var backend backendIdentity
 	if failure := s.samplingPreflight(base, &backend); failure != nil {
 		return *failure
@@ -120,10 +120,10 @@ func runSampling(s *checkSession) verdict {
 		if task.slot >= samplesPerArm {
 			phase, value = TargetPhase, 0.1
 		}
-		r.Payload[s.check.Parameter] = value
+		r.Payload[string(s.check.name)] = value
 		response := s.request(phase, r)
 		if !response.Valid {
-			return classifyFailure(s.check, response)
+			return classifyFailure(s.check.name, response)
 		}
 		letter, ok := sampleLetter(response.observation)
 		if !ok {

@@ -3,7 +3,7 @@ package iuv
 var probeSeeds = [...]int{11, 23, 37, 41, 53, 67, 79, 97}
 
 func seedCheck() check {
-	return parameterCheck(CheckChatCompletionsSeed, ChatCompletions, "seed",
+	return parameterCheck(Seed, ChatCompletions,
 		"Check seed acceptance; deep mode compares within-seed and cross-seed agreement at temperature=1",
 		map[string]any{"seed": 42}, runSeed, true)
 }
@@ -18,7 +18,7 @@ func runSeed(s *checkSession) verdict {
 	slots := len(probeSeeds) * seedRepeats
 	v.PlannedSamples = len(samplingPrompts) * slots
 	base := func(i int) request {
-		r := samplingRequest(ChatCompletions, s.client.cfg.Model, samplingPrompts[i])
+		r := samplingRequest(ChatCompletions, s.run.model, samplingPrompts[i])
 		r.Payload["temperature"] = 1.0
 		return r
 	}
@@ -35,7 +35,7 @@ func runSeed(s *checkSession) verdict {
 		r.Payload["seed"] = probeSeeds[task.slot/seedRepeats]
 		response := s.request(TargetPhase, r)
 		if !response.Valid {
-			return classifyFailure(s.check, response)
+			return classifyFailure(s.check.name, response)
 		}
 		letter, ok := sampleLetter(response.observation)
 		if !ok {

@@ -2,138 +2,96 @@ package iuv
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"testing"
 )
 
-// A provider that always replies "hello" accepts valid requests, but supplies no
-// evidence for most constraints. In particular, a 200 must not imply support.
-func TestPublicCheckMethods(t *testing.T) {
+// HTTP 200 alone must not turn a parameter into a supported capability.
+func TestAllChecksAgainstHello(t *testing.T) {
 	c := fixtureClient(t, serveHello)
-	chat, resp, msg := c.ChatCompletions(), c.Responses(), c.Messages()
-	tests := []struct {
-		id   CheckID
-		run  func(context.Context, ...RunOption) (Result, error)
-		want Status
-	}{
-		{CheckChatCompletionsBaseline, chat.ValidateBaseline, Supported},
-		{CheckChatCompletionsStream, chat.ValidateStream, Ineffective},
-		{CheckChatCompletionsTemperature, chat.ValidateTemperature, Accepted},
-		{CheckChatCompletionsTopP, chat.ValidateTopP, Accepted},
-		{CheckChatCompletionsMaxTokens, chat.ValidateMaxTokens, Inconclusive},
-		{CheckChatCompletionsMaxCompletionTokens, chat.ValidateMaxCompletionTokens, Inconclusive},
-		{CheckChatCompletionsStop, chat.ValidateStop, Inconclusive},
-		{CheckChatCompletionsSystem, chat.ValidateSystem, Inconclusive},
-		{CheckChatCompletionsN, chat.ValidateN, Ineffective},
-		{CheckChatCompletionsSeed, chat.ValidateSeed, Accepted},
-		{CheckChatCompletionsPresencePenalty, chat.ValidatePresencePenalty, Accepted},
-		{CheckChatCompletionsFrequencyPenalty, chat.ValidateFrequencyPenalty, Accepted},
-		{CheckChatCompletionsLogprobs, chat.ValidateLogprobs, Ineffective},
-		{CheckChatCompletionsTopLogprobs, chat.ValidateTopLogprobs, Ineffective},
-		{CheckChatCompletionsResponseFormatJSONObject, chat.ValidateResponseFormatJSONObject, Inconclusive},
-		{CheckChatCompletionsResponseFormatJSONSchema, chat.ValidateResponseFormatJSONSchema, Inconclusive},
-		{CheckChatCompletionsStreamOptionsIncludeUsage, chat.ValidateStreamOptionsIncludeUsage, Inconclusive},
-		{CheckChatCompletionsTools, chat.ValidateTools, Accepted},
-		{CheckChatCompletionsToolChoice, chat.ValidateToolChoice, Inconclusive},
-		{CheckChatCompletionsParallelToolCalls, chat.ValidateParallelToolCalls, Accepted},
-		{CheckResponsesBaseline, resp.ValidateBaseline, Supported},
-		{CheckResponsesStream, resp.ValidateStream, Ineffective},
-		{CheckResponsesTemperature, resp.ValidateTemperature, Accepted},
-		{CheckResponsesTopP, resp.ValidateTopP, Accepted},
-		{CheckResponsesMaxOutputTokens, resp.ValidateMaxOutputTokens, Inconclusive},
-		{CheckResponsesInstructions, resp.ValidateInstructions, Inconclusive},
-		{CheckResponsesTextFormatJSONSchema, resp.ValidateTextFormatJSONSchema, Inconclusive},
-		{CheckResponsesReasoningEffort, resp.ValidateReasoningEffort, Accepted},
-		{CheckResponsesStore, resp.ValidateStore, Accepted},
-		{CheckResponsesMetadata, resp.ValidateMetadata, Accepted},
-		{CheckResponsesTools, resp.ValidateTools, Accepted},
-		{CheckResponsesToolChoice, resp.ValidateToolChoice, Inconclusive},
-		{CheckResponsesParallelToolCalls, resp.ValidateParallelToolCalls, Accepted},
-		{CheckMessagesBaseline, msg.ValidateBaseline, Supported},
-		{CheckMessagesStream, msg.ValidateStream, Ineffective},
-		{CheckMessagesTemperature, msg.ValidateTemperature, Accepted},
-		{CheckMessagesTopP, msg.ValidateTopP, Accepted},
-		{CheckMessagesMaxTokens, msg.ValidateMaxTokens, Inconclusive},
-		{CheckMessagesStopSequences, msg.ValidateStopSequences, Inconclusive},
-		{CheckMessagesSystem, msg.ValidateSystem, Inconclusive},
-		{CheckMessagesTopK, msg.ValidateTopK, Accepted},
-		{CheckMessagesThinking, msg.ValidateThinking, Accepted},
-		{CheckMessagesTools, msg.ValidateTools, Accepted},
-		{CheckMessagesToolChoice, msg.ValidateToolChoice, Inconclusive},
-	}
-	catalog := Checks()
-	if len(catalog) != len(tests) {
-		t.Fatalf("catalog has %d checks; public method table has %d", len(catalog), len(tests))
-	}
-	for i, tc := range tests {
-		t.Run(string(tc.id), func(t *testing.T) {
-			info := catalog[i]
-			if info.ID != tc.id || info.Description == "" || string(tc.id) != string(info.Protocol)+"."+info.Parameter {
-				t.Fatalf("unexpected catalog entry at %d: %+v", i, info)
-			}
-			var started []CheckID
-			result, err := tc.run(t.Context(), WithObserver(func(e Event) {
-				if e.Kind == CheckStarted {
-					started = append(started, e.CheckID)
-				}
-			}))
-			wantStarted := []CheckID{CheckID(string(info.Protocol) + ".baseline")}
-			if tc.id != wantStarted[0] {
-				wantStarted = append(wantStarted, tc.id)
-			}
-			if err != nil || !slices.Equal(started, wantStarted) || result.ID != tc.id || result.Status != tc.want || len(result.Evidence) == 0 {
-				t.Fatalf("started %v, result %+v, error %v; want %v then %s", started, result, err, wantStarted, tc.want)
-			}
-		})
-	}
-}
-
-func TestProtocolValidation(t *testing.T) {
-	c := fixtureClient(t, serveHello)
-	for protocol, validate := range map[Protocol]func(context.Context, ...RunOption) (*Report, error){
-		ChatCompletions: c.ChatCompletions().Validate, Responses: c.Responses().Validate, Messages: c.Messages().Validate,
+	for protocol, want := range map[Protocol]map[Check]Status{
+		ChatCompletions: {Baseline: Supported, Stream: Ineffective, Temperature: Accepted, TopP: Accepted, MaxTokens: Inconclusive, MaxCompletionTokens: Inconclusive, Stop: Inconclusive, System: Inconclusive, N: Ineffective, Seed: Accepted, PresencePenalty: Accepted, FrequencyPenalty: Accepted, Logprobs: Ineffective, TopLogprobs: Ineffective, ResponseFormatJSONObject: Inconclusive, ResponseFormatJSONSchema: Inconclusive, StreamOptionsIncludeUsage: Inconclusive, Tools: Accepted, ToolChoice: Inconclusive, ParallelToolCalls: Accepted},
+		Responses:       {Baseline: Supported, Stream: Ineffective, Temperature: Accepted, TopP: Accepted, MaxOutputTokens: Inconclusive, Instructions: Inconclusive, TextFormatJSONSchema: Inconclusive, ReasoningEffort: Accepted, Store: Accepted, Metadata: Accepted, Tools: Accepted, ToolChoice: Inconclusive, ParallelToolCalls: Accepted},
+		Messages:        {Baseline: Supported, Stream: Ineffective, Temperature: Accepted, TopP: Accepted, MaxTokens: Inconclusive, StopSequences: Inconclusive, System: Inconclusive, TopK: Accepted, Thinking: Accepted, Tools: Accepted, ToolChoice: Inconclusive},
 	} {
 		t.Run(string(protocol), func(t *testing.T) {
-			report, err := validate(t.Context())
+			checks := AllChecks(protocol)
+			r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: protocol, Checks: checks})
 			if err != nil {
 				t.Fatal(err)
 			}
-			var want, got []CheckID
-			for _, info := range Checks() {
-				if info.Protocol == protocol {
-					want = append(want, info.ID)
+			if r.Protocol != protocol || !r.Complete || r.AllSupported() || len(r.Results) != len(want) || len(checks) != len(want) {
+				t.Fatalf("unexpected report: %+v", r)
+			}
+			for i, result := range r.Results {
+				if !result.Requested || result.Check != checks[i] || result.Status != want[result.Check] || len(result.Evidence) == 0 {
+					t.Errorf("unexpected result: %+v", result)
 				}
-			}
-			for _, result := range report.Results {
-				got = append(got, result.ID)
-			}
-			if !slices.Equal(got, want) {
-				t.Fatalf("results = %v, want %v", got, want)
+				delete(want, result.Check) // also detect duplicate catalog entries
 			}
 		})
 	}
 }
 
-func TestInvalidSelectionOrOptionDoesNotStartRun(t *testing.T) {
-	c := fixtureClient(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected request") })
+func TestProbeSelectionAndReport(t *testing.T) {
+	c := fixtureClient(t, serveHello)
 	for _, tc := range []struct {
-		name string
-		ids  []CheckID
-		opt  RunOption
+		checks, results, unverified []Check
+		baselineRequested           bool
 	}{
-		{"empty", nil, WithDepth(Basic)},
-		{"unknown", []CheckID{CheckMessagesBaseline, "unknown"}, WithDepth(Basic)},
-		{"nil option", []CheckID{CheckMessagesBaseline}, nil},
-		{"invalid depth", []CheckID{CheckMessagesBaseline}, WithDepth("invalid")},
-		{"zero workers", []CheckID{CheckMessagesBaseline}, WithConcurrency(0)},
-		{"too many workers", []CheckID{CheckMessagesBaseline}, WithConcurrency(129)},
+		{nil, []Check{Baseline}, nil, true},
+		{[]Check{Baseline}, []Check{Baseline}, nil, true},
+		{[]Check{Tools, Stream, Tools}, []Check{Baseline, Stream, Tools}, []Check{Stream, Tools}, false},
+		{[]Check{Tools, Baseline}, []Check{Baseline, Tools}, []Check{Tools}, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, err := c.ValidateChecks(t.Context(), tc.ids, WithObserver(func(Event) { t.Error("unexpected event") }), tc.opt)
-			if err == nil || r != nil {
-				t.Fatalf("report = %+v, err = %v", r, err)
-			}
-		})
+		r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: Responses, Checks: tc.checks})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var results, unverified []Check
+		for _, v := range r.Results {
+			results = append(results, v.Check)
+		}
+		for _, v := range r.Unverified() {
+			unverified = append(unverified, v.Check)
+		}
+		base, ok := r.Find(Baseline)
+		if !ok || base.Requested != tc.baselineRequested || r.AllSupported() != (len(tc.unverified) == 0) || !slices.Equal(results, tc.results) || !slices.Equal(unverified, tc.unverified) || r.HTTPAttempts != len(results) {
+			t.Fatalf("unexpected report: %+v", r)
+		}
+		if _, ok := r.Find(TopK); ok {
+			t.Fatal("found an unselected check")
+		}
+	}
+}
+
+func TestInvalidProbeDoesNotStartRun(t *testing.T) {
+	c := fixtureClient(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected request") })
+	for _, req := range []ProbeRequest{
+		{Model: "m"}, {Model: "m", Protocol: "other"}, {Model: " \t", Protocol: Messages},
+		{Model: "m", Protocol: Responses, Checks: []Check{}},
+		{Model: "m", Protocol: Responses, Checks: []Check{Stream, TopK}}, {Model: "m", Protocol: Messages, Checks: []Check{"missing"}},
+		{Model: "m", Protocol: Messages, Concurrency: -1}, {Model: "m", Protocol: Messages, Concurrency: 129},
+	} {
+		req.Observer = func(Event) { t.Error("unexpected event") }
+		if r, err := c.Probe(t.Context(), req); err == nil || r != nil {
+			t.Fatalf("invalid request returned %+v, %v", r, err)
+		}
+	}
+}
+
+func TestCancellationPreventsRoutingEvenWithSupportedResults(t *testing.T) {
+	c := fixtureClient(t, serveHello)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r, err := c.Probe(ctx, ProbeRequest{Model: "m", Protocol: Responses, Observer: func(e Event) {
+		if e.Kind == CheckFinished {
+			cancel()
+		}
+	}})
+	if !errors.Is(err, context.Canceled) || r.Complete || r.AllSupported() || r.Results[0].Status != Supported {
+		t.Fatalf("report %+v, err %v", r, err)
 	}
 }

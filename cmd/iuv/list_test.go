@@ -28,9 +28,9 @@ func TestListGroupsChecks(t *testing.T) {
 			var want, got []string
 			for _, protocol := range tc.protocols {
 				var ids []string
-				for _, check := range iuv.Checks() {
+				for _, check := range iuv.Catalog() {
 					if check.Protocol == protocol {
-						ids = append(ids, string(check.ID))
+						ids = append(ids, qualified(check.Protocol, check.Check))
 					}
 				}
 				want = append(want, fmt.Sprintf("%s | %d checks", protocolName(protocol), len(ids)))
@@ -54,14 +54,14 @@ func TestListGroupsChecks(t *testing.T) {
 
 func TestCatalogUsesTerminalForeground(t *testing.T) {
 	v := textView{width: 100, color: true, unicode: true}
-	output := strings.Join(v.catalog(iuv.Checks()), "\n")
+	output := strings.Join(v.catalog(iuv.Catalog()), "\n")
 	if !strings.Contains(output, "\x1b[1;39mAnthropic Messages · ") || strings.Contains(output, "\x1b[38;") {
 		t.Fatal("the colored catalog should use the terminal's default foreground, with bold headings")
 	}
 }
 
 func TestCatalogAdaptsToWidth(t *testing.T) {
-	catalog := iuv.Checks()
+	catalog := iuv.Catalog()
 	matchesDescriptionStart := func(line string) bool {
 		text := strings.TrimSpace(line)
 		return text != "" && strings.HasPrefix(catalog[0].Description, text)
@@ -72,7 +72,7 @@ func TestCatalogAdaptsToWidth(t *testing.T) {
 			if len(lines) < 3 {
 				t.Fatalf("expected a protocol heading and checks, got %q", lines)
 			}
-			id := "  " + string(iuv.CheckChatCompletionsBaseline)
+			id := "  chat-completions.baseline"
 			if width == 80 {
 				if lines[1] != id || !strings.HasPrefix(lines[2], "    ") || !matchesDescriptionStart(lines[2]) {
 					t.Errorf("want stacked ID and indented description, got %q", lines[:3])
@@ -91,13 +91,13 @@ func TestCatalogAdaptsToWidth(t *testing.T) {
 
 func TestCatalogWrapsDescriptionWithoutLosingWords(t *testing.T) {
 	var check iuv.CheckInfo
-	for _, candidate := range iuv.Checks() {
-		if candidate.ID == iuv.CheckResponsesStore {
+	for _, candidate := range iuv.Catalog() {
+		if candidate.Protocol == iuv.Responses && candidate.Check == iuv.Store {
 			check = candidate
 			break
 		}
 	}
-	if check.ID == "" {
+	if check.Check == "" {
 		t.Fatal("responses.store missing from catalog")
 	}
 	for _, width := range []int{80, 100} {
@@ -105,7 +105,7 @@ func TestCatalogWrapsDescriptionWithoutLosingWords(t *testing.T) {
 			lines := (textView{width: width}).catalog([]iuv.CheckInfo{check})
 			start, indent := 2, 4
 			if width >= 90 {
-				start, indent = 1, len("  "+string(check.ID)+"   ")
+				start, indent = 1, len("  "+qualified(check.Protocol, check.Check)+"   ")
 			}
 			if len(lines) < start+2 {
 				t.Fatalf("expected wrapped description, got %q", lines)

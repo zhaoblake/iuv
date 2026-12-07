@@ -1,63 +1,21 @@
 package iuv
 
-var (
-	chatCompletionsBaseline            = baselineCheck(CheckChatCompletionsBaseline, ChatCompletions)
-	chatCompletionsStream              = streamCheck(CheckChatCompletionsStream, ChatCompletions)
-	chatCompletionsTemperature         = samplingCheck(CheckChatCompletionsTemperature, ChatCompletions, "temperature", 0.3)
-	chatCompletionsTopP                = samplingCheck(CheckChatCompletionsTopP, ChatCompletions, "top_p", 0.8)
-	chatCompletionsMaxTokens           = tokenCheck(CheckChatCompletionsMaxTokens, ChatCompletions, "max_tokens")
-	chatCompletionsMaxCompletionTokens = tokenCheck(CheckChatCompletionsMaxCompletionTokens, ChatCompletions, "max_completion_tokens")
-	chatCompletionsStop                = stopCheck(CheckChatCompletionsStop, ChatCompletions, "stop")
-	chatCompletionsSystem              = instructionCheck(CheckChatCompletionsSystem, ChatCompletions, "system")
-	chatCompletionsN                   = choiceCountCheck()
-	chatCompletionsSeed                = seedCheck()
-	chatCompletionsPresencePenalty     = acceptanceCheck(CheckChatCompletionsPresencePenalty, ChatCompletions, "presence_penalty",
-		"Check presence_penalty acceptance; statistical effects are not verified",
-		map[string]any{"presence_penalty": 0.5})
-	chatCompletionsFrequencyPenalty = acceptanceCheck(CheckChatCompletionsFrequencyPenalty, ChatCompletions, "frequency_penalty",
-		"Check frequency_penalty acceptance; statistical effects are not verified",
-		map[string]any{"frequency_penalty": 0.5})
-	chatCompletionsLogprobs                  = logprobsCheck()
-	chatCompletionsTopLogprobs               = topLogprobsCheck()
-	chatCompletionsResponseFormatJSONObject  = jsonObjectCheck()
-	chatCompletionsResponseFormatJSONSchema  = jsonSchemaCheck(CheckChatCompletionsResponseFormatJSONSchema, ChatCompletions)
-	chatCompletionsStreamOptionsIncludeUsage = streamUsageCheck()
-	chatCompletionsTools                     = toolsCheck(CheckChatCompletionsTools, ChatCompletions)
-	chatCompletionsToolChoice                = toolChoiceCheck(CheckChatCompletionsToolChoice, ChatCompletions)
-	chatCompletionsParallelToolCalls         = parallelToolCallsCheck(CheckChatCompletionsParallelToolCalls, ChatCompletions)
-)
-
 var chatCompletionsChecks = []check{
-	chatCompletionsBaseline,
-	chatCompletionsStream,
-	chatCompletionsTemperature,
-	chatCompletionsTopP,
-	chatCompletionsMaxTokens,
-	chatCompletionsMaxCompletionTokens,
-	chatCompletionsStop,
-	chatCompletionsSystem,
-	chatCompletionsN,
-	chatCompletionsSeed,
-	chatCompletionsPresencePenalty,
-	chatCompletionsFrequencyPenalty,
-	chatCompletionsLogprobs,
-	chatCompletionsTopLogprobs,
-	chatCompletionsResponseFormatJSONObject,
-	chatCompletionsResponseFormatJSONSchema,
-	chatCompletionsStreamOptionsIncludeUsage,
-	chatCompletionsTools,
-	chatCompletionsToolChoice,
-	chatCompletionsParallelToolCalls,
+	streamCheck(ChatCompletions),
+	samplingCheck(Temperature, ChatCompletions, 0.3), samplingCheck(TopP, ChatCompletions, 0.8),
+	tokenCheck(MaxTokens, ChatCompletions), tokenCheck(MaxCompletionTokens, ChatCompletions),
+	stopCheck(Stop, ChatCompletions), instructionCheck(System, ChatCompletions),
+	choiceCountCheck(), seedCheck(),
+	acceptanceCheck(PresencePenalty, ChatCompletions, "Check presence_penalty acceptance; statistical effects are not verified", map[string]any{"presence_penalty": 0.5}),
+	acceptanceCheck(FrequencyPenalty, ChatCompletions, "Check frequency_penalty acceptance; statistical effects are not verified", map[string]any{"frequency_penalty": 0.5}),
+	logprobsCheck(), topLogprobsCheck(), jsonObjectCheck(), jsonSchemaCheck(ResponseFormatJSONSchema, ChatCompletions),
+	streamUsageCheck(), toolsCheck(ChatCompletions), toolChoiceCheck(ChatCompletions), parallelToolCallsCheck(ChatCompletions),
 }
 
 func choiceCountCheck() check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          CheckChatCompletionsN,
-			Protocol:    ChatCompletions,
-			Parameter:   "n",
-			Description: "Request two response choices",
-		},
+		name:        N,
+		description: "Request two response choices",
 		build: func(model string) request {
 			r := baselineRequest(ChatCompletions, model)
 			r.Payload["n"] = 2
@@ -76,12 +34,8 @@ func evaluateChoiceCount(o observation, _ *observation) verdict {
 
 func logprobsCheck() check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          CheckChatCompletionsLogprobs,
-			Protocol:    ChatCompletions,
-			Parameter:   "logprobs",
-			Description: "Check token log probabilities in the response",
-		},
+		name:        Logprobs,
+		description: "Check token log probabilities in the response",
 		build: func(model string) request {
 			r := baselineRequest(ChatCompletions, model)
 			r.Payload["logprobs"] = true
@@ -103,12 +57,8 @@ func evaluateLogprobs(o observation, _ *observation) verdict {
 
 func topLogprobsCheck() check {
 	return check{
-		CheckInfo: CheckInfo{
-			ID:          CheckChatCompletionsTopLogprobs,
-			Protocol:    ChatCompletions,
-			Parameter:   "top_logprobs",
-			Description: "Check alternative token log probabilities; requires logprobs=true",
-		},
+		name:        TopLogprobs,
+		description: "Check alternative token log probabilities; requires logprobs=true",
 		build: func(model string) request {
 			r := baselineRequest(ChatCompletions, model)
 			r.Payload["logprobs"] = true

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func TestNewNormalizesServiceRootsAndEndpoints(t *testing.T) {
+func TestNewClientNormalizesServiceRootsAndEndpoints(t *testing.T) {
 	for input, want := range map[string]string{
 		"https://example.test/":                  "https://example.test/v1",
 		"http://example.test:8080/prefix/v2/":    "http://example.test:8080/prefix/v2",
@@ -19,25 +19,24 @@ func TestNewNormalizesServiceRootsAndEndpoints(t *testing.T) {
 		"https://example.test/api/v1/responses/": "https://example.test/api/v1",
 		"https://example.test/v1/messages":       "https://example.test/v1",
 	} {
-		c, err := New(Config{BaseURL: input, Model: "m"})
+		c, err := NewClient(Config{BaseURL: input})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if c.cfg.BaseURL != want {
-			t.Errorf("New(%q): base URL = %q, want %q", input, c.cfg.BaseURL, want)
+			t.Errorf("NewClient(%q): base URL = %q, want %q", input, c.cfg.BaseURL, want)
 		}
 	}
 }
 
-func TestNewRejectsInvalidConfig(t *testing.T) {
+func TestNewClientRejectsInvalidConfig(t *testing.T) {
 	for _, url := range []string{"", "relative/path", "ftp://example.test", "https://u:p@example.test", "https://example.test?", "https://example.test?q=1", "https://example.test/#fragment"} {
-		if _, err := New(Config{BaseURL: url, Model: "m"}); err == nil {
+		if _, err := NewClient(Config{BaseURL: url}); err == nil {
 			t.Errorf("accepted URL %q", url)
 		}
 	}
 	for name, modify := range map[string]func(*Config){
-		"blank model":          func(c *Config) { c.Model = " \t" },
-		"negative timeout":     func(c *Config) { c.Timeout = -1 },
+		"negative timeout":     func(c *Config) { c.AttemptTimeout = -1 },
 		"negative interval":    func(c *Config) { c.MinInterval = -1 },
 		"negative retry delay": func(c *Config) { c.RetryDelay = -1 },
 		"negative retries":     func(c *Config) { c.MaxRetries = -1 },
@@ -50,9 +49,9 @@ func TestNewRejectsInvalidConfig(t *testing.T) {
 		"bad key":              func(c *Config) { c.APIKey = "a\x00b" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			cfg := Config{BaseURL: "https://example.test", Model: "m"}
+			cfg := Config{BaseURL: "https://example.test"}
 			modify(&cfg)
-			if _, err := New(cfg); err == nil {
+			if _, err := NewClient(cfg); err == nil {
 				t.Fatal("configuration accepted")
 			}
 		})
@@ -63,14 +62,13 @@ func TestBaselineRequestDefaults(t *testing.T) {
 	const prompt = "Reply with the single word hello."
 	messages := []any{map[string]any{"role": "user", "content": prompt}}
 	for _, tc := range []struct {
-		id       CheckID
 		protocol Protocol
 		path     string
 		payload  map[string]any
 	}{
-		{CheckChatCompletionsBaseline, ChatCompletions, "/v1/chat/completions", map[string]any{"model": "fixture-model", "messages": messages}},
-		{CheckResponsesBaseline, Responses, "/v1/responses", map[string]any{"model": "fixture-model", "input": prompt}},
-		{CheckMessagesBaseline, Messages, "/v1/messages", map[string]any{"model": "fixture-model", "messages": messages, "max_tokens": float64(128)}},
+		{ChatCompletions, "/v1/chat/completions", map[string]any{"model": "fixture-model", "messages": messages}},
+		{Responses, "/v1/responses", map[string]any{"model": "fixture-model", "input": prompt}},
+		{Messages, "/v1/messages", map[string]any{"model": "fixture-model", "messages": messages, "max_tokens": float64(128)}},
 	} {
 		t.Run(string(tc.protocol), func(t *testing.T) {
 			headers := http.Header{"X-Route": {"original"}}
@@ -92,8 +90,8 @@ func TestBaselineRequestDefaults(t *testing.T) {
 				serveHello(w, r)
 			}, func(c *Config) { c.Headers = headers; c.APIKey = "dummy" })
 			headers["X-Route"][0] = "mutated"
-			r, err := c.ValidateChecks(t.Context(), []CheckID{tc.id})
-			if err != nil || !r.Supports(tc.id) {
+			r, err := c.Probe(t.Context(), ProbeRequest{Model: "fixture-model", Protocol: tc.protocol})
+			if err != nil || !r.AllSupported() {
 				t.Fatalf("report %+v, err %v", r, err)
 			}
 		})
@@ -118,12 +116,12 @@ func TestStreamDoesNotRequireReasoningOff(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, dataFrame(`{"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]}`)+dataFrame("[DONE]"))
 	})
-	r, err := c.ValidateChecks(t.Context(), []CheckID{CheckChatCompletionsStream})
+	r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: ChatCompletions, Checks: []Check{Stream}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream, ok := r.Find(CheckChatCompletionsStream)
-	if !ok || stream.Status != Supported || r.RequestCount != 2 || !reflect.DeepEqual(streams, []bool{false, true}) {
+	stream, ok := r.Find(Stream)
+	if !ok || stream.Status != Supported || !r.AllSupported() || r.HTTPAttempts != 2 || !reflect.DeepEqual(streams, []bool{false, true}) {
 		t.Fatalf("stream requests %v, report %+v", streams, r)
 	}
 }
@@ -155,19 +153,18 @@ func TestTargetFailureAttributionAndRedaction(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": tc.errorCode, "param": "private-key.private-route.private-bearer", "message": "private-message"}})
 			}, func(c *Config) {
 				c.BaseURL = "https://fixture.invalid/private-route"
-				c.Model = "model-private-key"
 				c.APIKey = "private-key"
 				c.Headers = http.Header{"X-Route": {"private-route"}, "Authorization": {"Bearer private-bearer"}}
 			})
 			var events []Event
-			r, err := c.ValidateChecks(t.Context(), []CheckID{CheckChatCompletionsSeed}, WithObserver(func(e Event) { events = append(events, e) }))
+			r, err := c.Probe(t.Context(), ProbeRequest{Model: "model-private-key", Protocol: ChatCompletions, Checks: []Check{Seed}, Observer: func(e Event) { events = append(events, e) }})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if r.Model != "model-[REDACTED]" || r.BaseURL != "https://fixture.invalid/[REDACTED]" || events[0].Model != r.Model || events[0].BaseURL != r.BaseURL {
 				t.Fatal("report and start event must share the redacted probe context")
 			}
-			result, ok := r.Find(CheckChatCompletionsSeed)
+			result, ok := r.Find(Seed)
 			if !ok || calls != 2 || result.Status != tc.status || len(result.Evidence) != 1 || result.Evidence[0].ErrorCode != tc.errorCode {
 				t.Fatalf("calls=%d result=%+v", calls, result)
 			}
@@ -188,8 +185,8 @@ func TestResponseBodyLimit(t *testing.T) {
 		want Status
 	}{{len(chatHello), Supported}, {len(chatHello) - 1, Inconclusive}} {
 		c := fixtureClient(t, serveHello, func(c *Config) { c.MaxResponseBytes = int64(tc.size) })
-		r, err := c.ChatCompletions().ValidateBaseline(t.Context())
-		if err != nil || r.Status != tc.want {
+		r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: ChatCompletions})
+		if err != nil || r.Results[0].Status != tc.want {
 			t.Errorf("limit %d: %+v, %v", tc.size, r, err)
 		}
 	}
@@ -201,8 +198,8 @@ func TestRetryAfterTooLongDoesNotRetry(t *testing.T) {
 			w.Header().Set("Retry-After", "31")
 			w.WriteHeader(429)
 		}, func(c *Config) { c.MaxRetries = 2 })
-		r, err := c.ValidateChecks(t.Context(), []CheckID{CheckResponsesBaseline})
-		if err != nil || r.RequestCount != 1 || r.Results[0].Status != Inconclusive {
+		r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: Responses})
+		if err != nil || r.HTTPAttempts != 1 || r.Results[0].Status != Inconclusive {
 			t.Fatalf("report %+v, err %v", r, err)
 		}
 	})
@@ -218,8 +215,12 @@ func TestRedirectDoesNotForwardProbe(t *testing.T) {
 		}
 		http.Redirect(w, r, "https://other.invalid/elsewhere", http.StatusTemporaryRedirect)
 	}, func(c *Config) { c.APIKey = "fixture-key" })
-	result, err := c.ChatCompletions().ValidateBaseline(t.Context())
-	if err != nil || calls != 1 || result.Status != Inconclusive || len(result.Evidence) != 1 || result.Evidence[0].HTTPStatus != 307 {
+	report, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: ChatCompletions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := report.Results[0]
+	if calls != 1 || result.Status != Inconclusive || len(result.Evidence) != 1 || result.Evidence[0].HTTPStatus != 307 {
 		t.Fatalf("requests %d, result %+v, err %v", calls, result, err)
 	}
 }
@@ -230,8 +231,8 @@ func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 func TestRequestTimeoutDoesNotCancelWholeRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c, err := New(Config{
-			BaseURL: "https://fixture.invalid", Model: "m", MaxRetries: 1, Timeout: time.Second,
+		c, err := NewClient(Config{
+			BaseURL: "https://fixture.invalid", MaxRetries: 1, AttemptTimeout: time.Second,
 			HTTPClient: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
 				defer r.Body.Close()
 				<-r.Context().Done()
@@ -241,12 +242,12 @@ func TestRequestTimeoutDoesNotCancelWholeRun(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := c.ValidateChecks(t.Context(), []CheckID{CheckMessagesTopK})
+		r, err := c.Probe(t.Context(), ProbeRequest{Model: "m", Protocol: Messages, Checks: []Check{TopK}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		baseline := r.Results[0]
-		if r.RequestCount != 1 || baseline.Status != Inconclusive || len(baseline.Evidence) != 1 || !strings.Contains(baseline.Evidence[0].Error, "timed out") || r.Results[1].Status != Skipped {
+		if r.HTTPAttempts != 1 || baseline.Status != Inconclusive || len(baseline.Evidence) != 1 || !strings.Contains(baseline.Evidence[0].Error, "timed out") || r.Results[1].Status != Skipped {
 			t.Fatalf("unexpected timeout report: %+v", r)
 		}
 	})

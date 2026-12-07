@@ -11,13 +11,13 @@ import (
 )
 
 func storeCheck() check {
-	return parameterCheck(CheckResponsesStore, Responses, "store",
+	return parameterCheck(Store, Responses,
 		"Check store=false acceptance; deep mode compares stored and unstored responses through retrieval, then cleans up",
 		map[string]any{"store": false}, runStore, false)
 }
 
 func metadataCheck() check {
-	return parameterCheck(CheckResponsesMetadata, Responses, "metadata",
+	return parameterCheck(Metadata, Responses,
 		"Check metadata acceptance; deep mode verifies distinct metadata values through creation and retrieval, then cleans up",
 		map[string]any{"metadata": map[string]any{"iuv_probe": "compatibility"}}, runMetadata, false)
 }
@@ -40,7 +40,7 @@ func (s *checkSession) persistence() *persistenceSession {
 }
 
 func (s *persistenceSession) create(phase RequestPhase, store bool, metadata map[string]any) (requestResult, string) {
-	req := baselineRequest(Responses, s.client.cfg.Model)
+	req := baselineRequest(Responses, s.run.model)
 	req.Payload["store"] = store
 	if metadata != nil {
 		req.Payload["metadata"] = metadata
@@ -83,7 +83,7 @@ func responseNotFound(r requestResult) bool {
 func (s *persistenceSession) retrieve(id string) requestResult {
 	start := time.Now()
 	var r requestResult
-	for _, offset := range s.run.options.readbackDelays {
+	for _, offset := range [...]time.Duration{0, time.Second, 3 * time.Second} {
 		if err := waitContext(s.ctx, time.Until(start.Add(offset))); err != nil {
 			return requestResult{observation: observation{Error: "readback canceled"}}
 		}
@@ -134,7 +134,7 @@ func runStore(s *checkSession) verdict {
 	}
 	target, id := p.create(TargetPhase, false, nil)
 	if !target.Valid {
-		return classifyFailure(s.check, target)
+		return classifyFailure(s.check.name, target)
 	}
 	read := p.retrieve(id)
 	if responseNotFound(read) {
@@ -188,7 +188,7 @@ func runMetadata(s *checkSession) verdict {
 		metadata := map[string]any{"iuv_probe": marker + string(rune('a'+i)), "label": label}
 		created, id := p.create(TargetPhase, true, metadata)
 		if !created.Valid {
-			return classifyFailure(s.check, created)
+			return classifyFailure(s.check.name, created)
 		}
 		if !metadataMatches(created.observation, metadata) {
 			echoOK = false

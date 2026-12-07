@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Client is reusable and safe for concurrent validation calls. Config is copied by New.
+// Client is reusable and safe for concurrent probes of different models and protocols. Config is copied by NewClient.
 type Client struct {
 	cfg         Config
 	http        *http.Client
@@ -17,8 +17,8 @@ type Client struct {
 	nextRequest time.Time
 }
 
-// New validates and copies endpoint configuration without making any requests.
-func New(cfg Config) (*Client, error) {
+// NewClient validates and copies endpoint configuration without making any requests.
+func NewClient(cfg Config) (*Client, error) {
 	u, err := url.Parse(cfg.BaseURL)
 	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("base URL must be an absolute http(s) URL")
@@ -41,10 +41,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	u.RawPath = ""
 	cfg.BaseURL = u.String()
-	if strings.TrimSpace(cfg.Model) == "" {
-		return nil, errors.New("model is required")
-	}
-	if cfg.Timeout < 0 || cfg.RetryDelay < 0 || cfg.MinInterval < 0 || cfg.MaxRetries < 0 || cfg.MaxResponseBytes < 0 {
+	if cfg.AttemptTimeout < 0 || cfg.RetryDelay < 0 || cfg.MinInterval < 0 || cfg.MaxRetries < 0 || cfg.MaxResponseBytes < 0 {
 		return nil, errors.New("timeouts, limits, and retries must not be negative")
 	}
 	if cfg.MaxRetries > 10 {
@@ -53,8 +50,8 @@ func New(cfg Config) (*Client, error) {
 	if cfg.MaxResponseBytes > 1<<30 {
 		return nil, errors.New("max response size must be <=1 GiB")
 	}
-	if cfg.Timeout == 0 {
-		cfg.Timeout = 30 * time.Second
+	if cfg.AttemptTimeout == 0 {
+		cfg.AttemptTimeout = 30 * time.Second
 	}
 	if cfg.RetryDelay == 0 {
 		cfg.RetryDelay = time.Second
