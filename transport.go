@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zhaoblake/iuv/internal/version"
 )
 
 func (c *Client) waitSlot(ctx context.Context) error {
@@ -101,7 +103,7 @@ func (c *Client) request(ctx context.Context, protocol Protocol, req request, no
 		if streaming {
 			httpReq.Header.Set("Accept", "text/event-stream")
 		}
-		httpReq.Header.Set("User-Agent", "iuv/0.2.0")
+		httpReq.Header.Set("User-Agent", "iuv/"+version.String())
 		if protocol == Messages {
 			httpReq.Header.Set("anthropic-version", "2023-06-01")
 			if c.cfg.APIKey != "" {

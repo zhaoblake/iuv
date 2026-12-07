@@ -10,39 +10,16 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/zhaoblake/iuv"
+	"github.com/zhaoblake/iuv/internal/version"
 )
 
-func TestCLIVersion(t *testing.T) {
-	module := func(v string) *debug.BuildInfo { return &debug.BuildInfo{Main: debug.Module{Version: v}} }
-	for _, tc := range []struct {
-		name     string
-		injected string
-		info     *debug.BuildInfo
-		want     string
-	}{
-		{"release overrides module", "v1.0.0", module("v0.9.0"), "v1.0.0"},
-		{"installed module", "", module("v1.0.0-rc.1"), "v1.0.0-rc.1"},
-		{"development build", "", module("(devel)"), "dev"},
-		{"empty module version", "", module(""), "dev"},
-		{"no build info", "", nil, "dev"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := cliVersion(tc.injected, tc.info); got != tc.want {
-				t.Fatalf("got %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestVersionCommandsPrintOnlyTheVersionLine(t *testing.T) {
-	info, _ := debug.ReadBuildInfo()
-	want := "iuv " + cliVersion(version, info) + "\n"
+	want := "iuv " + version.String() + "\n"
 	for _, command := range []string{"version", "--version"} {
 		var out, stderr bytes.Buffer
 		if code := run([]string{command}, &out, &stderr); code != 0 || out.String() != want || stderr.Len() != 0 {
@@ -131,6 +108,9 @@ func TestProbeWritesMachineReadableReportOnRejection(t *testing.T) {
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
+		if got := r.UserAgent(); got != "iuv/"+version.String() {
+			t.Errorf("unexpected User-Agent %q", got)
+		}
 		if r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer fixture-key" {
 			t.Errorf("unexpected request to %s", r.URL.Path)
 		}

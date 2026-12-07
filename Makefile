@@ -3,7 +3,7 @@ OUTPUT ?= bin/iuv
 
 .PHONY: build vet test fmt check clean
 build:
-	go build -trimpath -ldflags '-s -w -X main.version=$(VERSION)' -o "$(OUTPUT)" ./cmd/iuv
+	go build -trimpath -ldflags '-s -w -X github.com/zhaoblake/iuv/internal/version.release=$(VERSION)' -o "$(OUTPUT)" ./cmd/iuv
 
 vet:
 	go vet ./...

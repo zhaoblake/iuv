@@ -7,25 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
 	"strconv"
 	"strings"
 
 	"github.com/zhaoblake/iuv"
+	"github.com/zhaoblake/iuv/internal/version"
 )
-
-// version is set by -ldflags for release binaries.
-var version string
-
-func cliVersion(injected string, info *debug.BuildInfo) string {
-	if injected != "" {
-		return injected
-	}
-	if info != nil && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		return info.Main.Version
-	}
-	return "dev"
-}
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -39,8 +26,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		usage(stdout)
 		return 0
 	case "version", "--version":
-		info, _ := debug.ReadBuildInfo()
-		fmt.Fprintln(stdout, "iuv "+cliVersion(version, info))
+		fmt.Fprintln(stdout, "iuv "+version.String())
 		return 0
 	case "list":
 		return list(args[1:], stdout, stderr)
